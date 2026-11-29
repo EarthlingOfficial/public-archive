@@ -4958,6 +4958,14 @@ function slideDecoShaft(grp, C, k, otherColor){
   for(let i = 0; i < 14; i++){ const p = op[Math.floor(Math.random() * op.length)]; lp.push(p.x, p.y + 0.6, p.z, p.x, yTop, p.z); }
   const lg = new THREE.BufferGeometry(); lg.setAttribute('position', new THREE.Float32BufferAttribute(lp, 3));
   grp.add(new THREE.LineSegments(lg, new THREE.LineBasicMaterial({ color: 0x2a2620 })));
+  brwFontsReady.then(() => { // painted on the shaft wall, twice, so you catch it on the way round
+    const cv = document.createElement('canvas'); cv.width = 1800; cv.height = 360; const g = cv.getContext('2d'), rr = brwRng(63), t = 'WELCOME TO THE PEAK OF THE MACHINERY';
+    let fs = 170; while(fs > 40 && brwHandWidth(g, t, fs, 'BRMarker') > 1720) fs -= 5;
+    brwHand(g, t, (1800 - brwHandWidth(g, t, fs, 'BRMarker')) / 2, 230, { size: fs, font: 'BRMarker', color: 'rgba(228,216,188,0.85)', jit: 0.5, slope: -0.03 }, rr);
+    const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace;
+    [[0.6, 0.62], [0.6 + Math.PI, 0.38]].forEach(([an, hf]) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(6, 1.2), new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false }));
+      m.position.set(cx + Math.cos(an) * (Rs - 0.5), yBot + H * hf, cz + Math.sin(an) * (Rs - 0.5)); m.lookAt(cx, m.position.y, cz); grp.add(m); });
+  });
   const floor = new THREE.Mesh(new THREE.CircleGeometry(Rs, 40), slideBasic(0x14110c)); floor.rotation.x = -Math.PI / 2; floor.position.set(cx, yBot, cz); grp.add(floor);
 }
 // glow coming through the roof holes
@@ -5017,7 +5025,11 @@ function slideDecoRoom(grp, C, k, kind){
       slideBox(room, 0.55, 0.08, 0.55, x, 0.48, z, chair); slideBox(room, 0.06, 0.55, 0.55, x - sx * 0.27, 0.78, z, chair); }
     slideBox(room, 0.8, 0.8, 1.2, tvX, 0.4, 0, slideSoft(0x3a3026));
     slideBox(room, 0.9, 1.0, 1.3, tvX, 1.3, 0, slideSoft(0x22201c));
-    const scr = slidePlane(room, 1.05, 0.8, slideGlowMat(1.4, 1.5, 1.6), tvX - sx * 0.46, 1.32, 0, 0, faceSlide);
+    const tvc = document.createElement('canvas'); tvc.width = 512; tvc.height = 390; const tg = tvc.getContext('2d');
+    for(let i = 0; i < 9000; i++){ const v = 120 + Math.random() * 135 | 0; tg.fillStyle = `rgb(${v},${v},${v})`; tg.fillRect(Math.random() * 512, Math.random() * 390, 3, 2); }
+    const tvTex = new THREE.CanvasTexture(tvc); tvTex.colorSpace = THREE.SRGBColorSpace;
+    brwFontsReady.then(() => { tg.fillStyle = 'rgba(0,0,0,0.55)'; tg.fillRect(0, 140, 512, 110); brwHand(tg, 'The feed is congested.', 40, 215, { size: 62, font: 'BRMarker', color: 'rgba(255,255,255,0.95)', jit: 0.3 }, brwRng(64)); tvTex.needsUpdate = true; });
+    const scr = slidePlane(room, 1.05, 0.8, new THREE.MeshBasicMaterial({ map: tvTex, color: new THREE.Color(1.3, 1.3, 1.3), toneMapped: false }), tvX - sx * 0.46, 1.32, 0, 0, faceSlide);
     slideBox(room, 0.12, 2.3, 1.1, X(far - 0.06), 1.15, -L / 2 + 6, slideBasic(0x2a1c10));
     slideBox(room, 0.9, H, 0.9, X(mid), H / 2, -L / 2 + 10, slideBasic(0xbfa752, { map: wallTex }));
     slideBox(room, 0.9, H, 0.9, X(mid), H / 2, L / 2 - 8, slideBasic(0xbfa752, { map: wallTex }));
@@ -5094,6 +5106,10 @@ function slideEndRoom(grp, key){
     const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
     const m = new THREE.Mesh(new THREE.PlaneGeometry(5.2, 5.2 * 520 / 1400), new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false }));
     m.position.set(-8.97, 4.0, 6.3); m.rotation.y = Math.PI / 2; room.add(m);
+    const decal = (cv, w, x, y, z, ry) => { const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace;
+      const d = new THREE.Mesh(new THREE.PlaneGeometry(w, w * cv.height / cv.width), new THREE.MeshBasicMaterial({ map: t, transparent: true, depthWrite: false })); d.position.set(x, y, z); d.rotation.y = ry; room.add(d); };
+    decal(brwPenCanvas('Take the step across the boundary line,|and leave the empire behind.', brwRng(61)), 3.0, -8.96, 1.7, 9.3, Math.PI / 2);
+    decal(brwBrushCanvas('TAKE THE LEAP', brwRng(62), false), 5.5, 0, 1.4, 19.96, Math.PI);
   });
   return { room, chute: chutes[key] };
 }
@@ -5515,6 +5531,29 @@ const BRW_MANIC = ['NO EXIT', 'LET ME OUT', 'KEEP WALKING', 'COUNT THEM', 'NOT F
 // ── the clean look: two pens for writing, occasional red runs, big brush words, spirals, a messy room now and then
 const BRW_BRUSH = ['BROKEN','BATTERED','HOOKED','BLED','CAGED','CULLED','GUTTED','SKINNED','BRANDED','TAGGED','STUNNED','SHACKLED','STRUNG UP','BOILED','PLUCKED','GROUND','SPENT','MILKED','GASSED','PROCESSED','PENNED','CRATED','TRUCKED','SLAUGHTERED','BUTCHERED','DOCKED','CLIPPED','CASTRATED','WEANED','TAKEN','SOLD','WEIGHED','GRADED','BRED','FORCED','CHAINED','HUNG','DRAINED','CARVED','FILLETED','MINCED','PACKED','PRICED','NUMBERED','FORGOTTEN'];
 const BRW_BRUSH_DECK = brwDeck(BRW_BRUSH, 88);
+// lines from Earthling's music: each one shows once, in its own extra spot on its own floor
+const BRW_SONG = [
+  ["It's the exact same cruelty|under a different name"], ["Holds ten times the worth|of these violent men"], ["Convert a heartbeat|to standardized meat"],
+  ["Just a ledger of bones|and a kingdom of rats"], ["Sanitized evil,|mathematically sound"], ["Zero emotion.|Maximum yield."], ["Count the dollars.|Count the dead."],
+  ["There is no soul|in the assembly line"], ["No witness, no name,|no breath, no sound"], ["Packaging agony|under cellophane skins"],
+  ["A paper shield|to hide the bleeding mass"], ["The pulse beneath the leather|doesn't lie"], ["It counts the seconds|as the trucks roll by"],
+  ["Every body part|priced for the trade"], ["In the hell that|your appetite made"], ["I refuse to feast|on the weak"],
+  ["You close your eyes|to the screams in the dark"], ["I am the glitch in your|slaughterhouse code"],
+  ["No gods above. No peace below.|Just cold steel|in a kingdom of bone."], ["Barcode printed where|the skin used to be"],
+  ["TRAMPLED AND BLEEDING|OUT ON THE GROUND", 1], ["GIVE ME BLOOD|OR GIVE ME TRUTH", 1], ["YOU CALL IT DINNER.|I CALL IT BLOOD.", 1],
+  ["WELCOME TO THE|CONCRETE ABATTOIR", 1], ["BAPTIZED IN|PIGS BLOOD", 1], ["LOOK AT YOUR HANDS.|LOOK AT WHAT YOU PAY FOR.", 1],
+  ["MECHANIZED SLAUGHTER.|ZERO REMORSE.", 1], ["A MILLION HEARTBEATS|DYING ALONE", 1], ["CHOKE ON THE LIE|TILL THE PULSE RUNS DRY", 1],
+];
+const BRW_SONG_BRUSH = ['EXPLOITED!', 'KIRKED!', 'WITHER AWAY', 'NO ESCAPE!', 'LIBERATION!', 'ERASE THAT SMIRK', 'KILL THE LIGHTS', 'BREAK THE CHAIN', 'DROP THE BLADE', 'SHATTER THE STEEL', 'CLEAN HANDS. DARK HEART.'];
+let brwSongFloors = null;
+function brwSongPlan(){ // spread evenly over floors 1-200, fixed for every play-through
+  if(brwSongFloors) return brwSongFloors;
+  const ok = []; for(let f = 1; f <= 200; f++) if(!brwSkip(f)) ok.push(f);
+  const lines = new Map(), words = new Map();
+  brwDeck(BRW_SONG.map((x, i) => i), 77).forEach((li, k) => lines.set(ok[Math.floor((k + 0.5) * ok.length / BRW_SONG.length)], li));
+  brwDeck(BRW_SONG_BRUSH.map((x, i) => i), 78).forEach((wi, k) => words.set(ok[Math.floor((k + 0.3) * ok.length / BRW_SONG_BRUSH.length)], wi));
+  return brwSongFloors = { lines, words };
+}
 function brwPenCanvas(text, r){ // Reenie Beanie or Gloria Hallelujah, dark ink, just a slight hand wobble
   const W = 1024, Hc = 512, c = document.createElement('canvas'); c.width = W; c.height = Hc; const ctx = c.getContext('2d');
   const font = r() < 0.5 ? 'BRReenie' : 'BRGloria', lines = brwWrap(text), lhK = font === 'BRReenie' ? 1.0 : 1.15;
@@ -5590,7 +5629,13 @@ function brwTextCanvas(text, style, r, deep){
 }
 
 // ── drawings: one pen that can draw any design at any size, tilt, mirror and ink ──
-function brwPen(ctx, ox, oy, s, o, r, bb){
+function brwPen(ctx, ox, oy, s, o, r, bb){ // the original drawings, lines a little thicker
+  const P = brwPenRaw(ctx, ox, oy, s, o, r, bb), B0 = P.B;
+  P.B = (pts, w, col, dry) => B0(pts, (w || 9) * 1.4, col, dry);
+  P.BR = (pts, w, dry) => P.B(pts, w, P.RED, dry);
+  return P;
+}
+function brwPenRaw(ctx, ox, oy, s, o, r, bb){
   o = o || {};
   const rot = o.rot || 0, mx = o.mirror ? -1 : 1, ink = o.ink || BRW_INK, red = o.ink || BRW_RED, cs = Math.cos(rot), sn = Math.sin(rot);
   const T = p => { const px = p[0] * s * mx, py = p[1] * s; return [ox + px * cs - py * sn, oy + px * sn + py * cs]; };
@@ -5997,9 +6042,23 @@ function brwBuild(idx, rec){
       tq++;
     }
   }
+  // a line from the music, on top of everything else (its own spot)
+  let qs = n;
+  const songs = brwSongPlan(), songLine = songs.lines.get(idx), songWord = songs.words.get(idx);
+  if(songLine != null && qs < slots.length){
+    const s = slots[qs++], H = s.ceil - s.floor, [text, red] = BRW_SONG[songLine];
+    const w = Math.min(2.4, H * 0.75) * (0.85 + r() * 0.3), y = s.floor + H * (0.45 + r() * 0.18), seed = r() * 1e9 | 0;
+    jobs.push(() => place(red ? brwTextCanvas(text, 'redDrip', brwRng(seed), false) : brwPenCanvas(text, brwRng(seed)), w, w / 2, s, y));
+  }
+  if(songWord != null && qs < slots.length){
+    const k = slots.findIndex((x, i) => i >= qs && x.wide); if(k > qs){ [slots[qs], slots[k]] = [slots[k], slots[qs]]; }
+    const s = slots[qs++], H = s.ceil - s.floor, arrow = r() < 0.35, seed = r() * 1e9 | 0;
+    const w = Math.min(s.wide ? 2.3 : 1.6, H * 0.9), y = s.floor + H * (0.48 + r() * 0.12);
+    jobs.push(() => { const c = brwBrushCanvas(BRW_SONG_BRUSH[songWord], brwRng(seed), arrow); place(c, w, w * c.height / c.width, s, y); });
+  }
   if(camFloor){ // 2-3 cameras high up at the ends of walls, looking into the room
     const k = 2 + (fh(6) < 0.5 ? 1 : 0);
-    for(let q = n; q < Math.min(slots.length, n + k); q++){
+    for(let q = qs; q < Math.min(slots.length, qs + k); q++){
       const s = slots[q], end = r() < 0.5 ? -1 : 1, seed = r() * 1e9 | 0, w = 0.55;
       jobs.push(() => { const c = brwDrawCanvas('secCam', { mirror: end > 0 }, brwRng(seed)); const h = w * c.height / c.width; place(c, w, h, s, s.ceil - h / 2 - 0.1, end * 0.6); });
     }
