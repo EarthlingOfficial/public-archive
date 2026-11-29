@@ -4591,6 +4591,7 @@ function rwTex(src){
   t.anisotropy = Math.min(4, renderer.capabilities.getMaxAnisotropy());
   return t;
 }
+let brwBrokenSpot = null;
 function buildRealWorldPoster(levelGroup){
   const sp = camera.position;
   const up = new THREE.Vector3(0,1,0);
@@ -4685,6 +4686,22 @@ function buildRealWorldPoster(levelGroup){
   onePoster(  gap / 2 + pw / 2,  RW_POSTER_IMG, RW_GRAFFITI_IMG, RW_PRESS_IMG, RW_TAP_IMG,  1, RW_POSTER_URL);
   rwPosterFx = { frameMat, haloMat };
   { const cc = base.clone().addScaledVector(right, s); rwPosterSpot = { x: cc.x, z: cc.z, r: half + 2 }; } // keep wall writing away from the lobby
+  // BROKEN, painted big like the intro video: on the wall to your left as you face the posters (or beside them)
+  {
+    const roomR = b - (s + half), roomL = (s - half) - a, side = roomR >= roomL ? 1 : -1, room = Math.max(roomR, roomL);
+    const left = right.clone().negate(), lw = cast(eyeMid, left);
+    let pos = null, rot = 0, w = 0;
+    if(lw && lw.distance > 1.5){ w = 2.8; pos = lw.point.clone().addScaledVector(left, -0.04); rot = Math.atan2(right.x, right.z); }
+    else if(room >= 1.3){ w = Math.min(3.0, room - 0.3); pos = base.clone().addScaledVector(right, s + side * (half + 0.25 + w / 2)); rot = ry; }
+    if(pos){
+      brwBrokenSpot = { x: pos.x, z: pos.z, r: w / 2 + 1.4 }; // no other wall writing on top of it
+      brwFontsReady.then(() => {
+        const c = brwBrushCanvas('BROKEN', brwRng(4242), false), tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
+        const m = new THREE.Mesh(new THREE.PlaneGeometry(w, w * c.height / c.width), new THREE.MeshLambertMaterial({ map: tex, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
+        m.position.set(pos.x, midY - levelGroup.position.y, pos.z); m.rotation.y = rot; levelGroup.add(m);
+      });
+    }
+  }
 }
 
 // ── WALL WRITING ON EVERY FLOOR ──────────────────────────────────────────────
@@ -4920,8 +4937,50 @@ const BRW_LINE_STYLES = {
   pen:     r => { const f = brwPick(r, BRW_HANDS); return { font: f, color: BRW_INK, lh: f === 'BRScratch' ? 1.5 : 1.05 }; },
   red:     r => r() < 0.5 ? { font: 'BRBrush', color: BRW_RED, smear: 5, drips: 0.55 } : { font: 'BRMarker', color: BRW_RED, overspray: 4, drips: 0.6 },
   notes:   r => ({ font: brwPick(r, ['BRNanum', 'BRGloria', 'BRMarker']), color: BRW_INK, under: true }),
+  redDrip: r => ({ font: 'BRMarker', color: BRW_RED, overspray: 4, drips: 0.6 }), // the one red style kept: marker with paint runs
 };
 const BRW_MANIC = ['NO EXIT', 'LET ME OUT', 'KEEP WALKING', 'COUNT THEM', 'NOT FOOD', 'STOP', 'help me', 'WHO ORDERED ME', 'the truck doesnt stop', 'keep walking'];
+
+// ── the clean look: two pens for writing, occasional red runs, big brush words, spirals, a messy room now and then
+const BRW_BRUSH = ['BROKEN','BATTERED','HOOKED','BLED','CAGED','CULLED','GUTTED','SKINNED','BRANDED','TAGGED','STUNNED','SHACKLED','STRUNG UP','BOILED','PLUCKED','GROUND','SPENT','MILKED','GASSED','PROCESSED','PENNED','CRATED','TRUCKED','SLAUGHTERED','BUTCHERED','DOCKED','CLIPPED','CASTRATED','WEANED','TAKEN','SOLD','WEIGHED','GRADED','BRED','FORCED','CHAINED','HUNG','DRAINED','CARVED','FILLETED','MINCED','PACKED','PRICED','NUMBERED','FORGOTTEN'];
+const BRW_BRUSH_DECK = brwDeck(BRW_BRUSH, 88);
+function brwPenCanvas(text, r){ // Reenie Beanie or Gloria Hallelujah, dark ink, just a slight hand wobble
+  const W = 1024, Hc = 512, c = document.createElement('canvas'); c.width = W; c.height = Hc; const ctx = c.getContext('2d');
+  const font = r() < 0.5 ? 'BRReenie' : 'BRGloria', lines = brwWrap(text), lhK = font === 'BRReenie' ? 1.0 : 1.15;
+  let fs = 150;
+  const widest = () => Math.max(...lines.map(l => brwHandWidth(ctx, l, fs, font)));
+  while(fs > 28 && (widest() > W * 0.84 || fs * lhK * lines.length > Hc * 0.8)) fs -= 5;
+  const lh = fs * lhK, y0 = Hc / 2 - lh * (lines.length - 1) / 2 + fs * 0.33;
+  ctx.translate(W / 2, Hc / 2); ctx.rotate((r() - 0.5) * 0.06); ctx.translate(-W / 2, -Hc / 2);
+  lines.forEach((l, k) => { const lw = brwHandWidth(ctx, l, fs, font); brwHand(ctx, l, (W - lw) / 2 + (r() - 0.5) * 30, y0 + k * lh, { size: fs, font, color: 'rgba(34,24,14,0.9)', slope: (r() - 0.5) * 0.03, jit: 0.5 }, r); });
+  brwErode(ctx, W, Hc, r, 500); return c;
+}
+function brwBrushCanvas(word, r, arrow){ // big clean paint strokes like the intro, with a thick arrow now and then
+  const W = 1536, Hc = arrow ? 1000 : 640, c = document.createElement('canvas'); c.width = W; c.height = Hc; const ctx = c.getContext('2d');
+  const ink = 'rgba(18,14,10,0.95)';
+  let fs = 480; while(fs > 80 && brwHandWidth(ctx, word, fs, 'BRMarker') > W * 0.86) fs -= 10;
+  const lw = brwHandWidth(ctx, word, fs, 'BRMarker');
+  const base = arrow ? 470 : 470;
+  brwHand(ctx, word, (W - lw) / 2, base, { size: fs, font: 'BRMarker', color: ink, slope: (r() - 0.5) * 0.05, jit: 0.6 }, r);
+  if(arrow){ const dir = r() < 0.5 ? 1 : -1, x = W / 2 + dir * lw * 0.32, y = base + 70;
+    brwBrush(ctx, [[x, y], [x - dir * 40, y + 80], [x + dir * 30, y + 160], [x + dir * 160, y + 170]], 26, ink, r);
+    brwBrush(ctx, [[x + dir * 110, y + 115], [x + dir * 168, y + 170], [x + dir * 112, y + 222]], 26, ink, r); }
+  brwErode(ctx, W, Hc, r, 900); return c;
+}
+function brwRambleCanvas(r, pool){ // the messy room: rows of scrawled lines, some crossed out or underlined, a few in red
+  const W = 1600, Hc = 1000, c = document.createElement('canvas'); c.width = W; c.height = Hc; const ctx = c.getContext('2d');
+  let y = 70;
+  while(y < Hc - 30){ let x = 10 + r() * 60; const sz = 30 + r() * 34;
+    while(x < W - 200){ const t = pool[Math.floor(r() * pool.length)].replace(/\|/g, ' '), f = r() < 0.5 ? 'BRReenie' : 'BRGloria';
+      ctx.save(); ctx.translate(x, y + (r() - 0.5) * 14); ctx.rotate((r() - 0.5) * (r() < 0.1 ? 0.9 : 0.12));
+      const col = r() < 0.07 ? 'rgba(122,8,6,0.9)' : 'rgba(34,24,14,' + (0.6 + r() * 0.35) + ')';
+      const a = brwHand(ctx, t, 0, 0, { size: sz, font: f, color: col, jit: 0.6 }, r);
+      if(r() < 0.12) brwBrush(ctx, [[0, -sz * 0.28], [a.x1 - a.x0, a.y1 - a.y0 - sz * 0.28]], sz * 0.08, col, r);
+      else if(r() < 0.1) brwBrush(ctx, [[0, sz * 0.16], [a.x1 - a.x0, a.y1 - a.y0 + sz * 0.16]], sz * 0.06, col, r);
+      ctx.restore(); x += (a.x1 - a.x0) + 30 + r() * 60; }
+    y += sz * 1.35 + r() * 20; }
+  brwErode(ctx, W, Hc, r, 3000); return c;
+}
 function brwTextCanvas(text, style, r, deep){
   const S = BRW_LINE_STYLES[style](r);
   const W = 1024, Hc = 512, c = document.createElement('canvas'); c.width = W; c.height = Hc;
@@ -4973,7 +5032,7 @@ function brwPen(ctx, ox, oy, s, o, r, bb){
     blob(cx, cy, rad, col){ if(bb){ grow(cx, cy, rad * 1.2); return; } const p = []; for(let i = 0; i <= 14; i++){ const a = i / 14 * 6.283, rr = rad * (0.72 + r() * 0.48); p.push(T([cx + Math.cos(a) * rr, cy + Math.sin(a) * rr * 0.82])); }
       ctx.save(); ctx.fillStyle = col === 'paper' ? 'rgba(235,228,205,0.92)' : col === BRW_RED ? red : col ? (o.ink || col) : ink; ctx.beginPath(); p.forEach(q => ctx.lineTo(q[0], q[1])); ctx.fill(); ctx.restore(); },
     fill(pts, col){ if(bb){ pts.forEach(p => grow(p[0], p[1], 2)); return; } const p = pts.map(T); ctx.save(); ctx.fillStyle = o.ink ? o.ink.replace(/[\d.]+\)$/, '0.4)') : col; ctx.beginPath(); p.forEach(q => ctx.lineTo(q[0], q[1])); ctx.fill(); ctx.restore(); },
-    text(t, lx, ly, size, font, col, opt){ if(bb){ grow(lx, ly - size * 0.4, size * 0.6); grow(lx + t.length * size * 0.5, ly, size * 0.3); return; }
+    text(t, lx, ly, size, font, col, opt){ if(bb){ const mc = brwPen.mc || (brwPen.mc = document.createElement('canvas').getContext('2d')); const tw = brwHandWidth(mc, t, size, font || 'BRMarker') * 1.12; grow(lx, ly - size * 0.4, size * 0.6); grow(lx + tw, ly, size * 0.3); return; }
       const q = T([lx, ly]); ctx.save(); ctx.translate(q[0], q[1]); ctx.rotate(rot); ctx.scale(mx, 1);
       brwHand(ctx, t, 0, 0, Object.assign({ size: size * s, font: font || 'BRMarker', color: col === BRW_RED ? red : (o.ink || col || ink), jit: 0.7 }, opt || {}), r); ctx.restore(); },
     tick(x, y, sz, col){ P.B([[x, y], [x + sz * 0.35, y + sz * 0.4], [x + sz, y - sz * 0.55]], 5, col); },
@@ -5089,7 +5148,79 @@ const BRW_DESIGNS = {
     P.B([[110, 0], [180, -6]], 5); P.B([[168, -18], [186, -6], [168, 8]], 5); P.text('male?', 200, 14, 52, 'BRGloria');
     P.B([[345, 0], [415, -2]], 5); P.B([[403, -14], [421, -2], [403, 10]], 5); P.text('GRINDER', 435, 20, 60, 'BRMarker', BRW_RED); },
 };
-const BRW_DESIGN_KEYS = Object.keys(BRW_DESIGNS);
+Object.assign(BRW_DESIGNS, {
+
+ secCam(P){const B=P.B,a=0.17,c=Math.cos(a),s=Math.sin(a),R=pts=>pts.map(([x,y])=>[x*c-y*s,x*s+y*c]);
+   B([[-300,-70],[-276,-70],[-276,70],[-300,70],[-300,-70]],8);B([[-276,-8],[-200,-8]],10);B(P.ell(-190,-6,16,16,0,6.3,12),7);B([[-180,4],[-120,24]],10);
+   B(R([[-150,-50],[110,-50],[110,40],[-150,40],[-150,-50]]),9);
+   B(R([[-175,-78],[165,-78],[165,-58],[110,-50]]),8);B(R([[-175,-78],[-150,-50]]),6);
+   B(P.ell(R([[115,-5]])[0][0],R([[115,-5]])[0][1],16,46,0,6.3,18),6);
+   const L=R([[125,-5]])[0];B(P.ell(L[0],L[1],30,30,0,6.3,16),7);P.blob(L[0],L[1],13);P.blob(L[0]-7,L[1]-9,4,'paper');
+   for(let i=0;i<3;i++)B(R([[-120+i*22,-30],[-120+i*22,20]]),4);
+   const D=R([[75,-30]])[0];P.blob(D[0],D[1],8,BRW_RED);
+   B([[-300,60],[-330,120],[-310,200],[-340,260]],4);},
+ jellyMoon(P){const B=P.B;B(P.ell(0,0,150,110,PI_,2*PI_,30),11);B([[-150,0],[150,0]],6);
+   for(let i=0;i<4;i++){const a=PI_+0.5+i*0.62;B(P.ell(Math.cos(a)*75,Math.sin(a)*55,22,22,0.6,5.5,10),5);}
+   for(let k=0;k<5;k++){const p=[];for(let i=0;i<=10;i++)p.push([-100+k*50+Math.sin(i*0.7+k)*10,6+i*22]);B(p,5);}
+   P.text('GOOD',-70,330,64,'BRGloria');B([[-80,345],[90,342]],5);},
+ jellyRainbow(P){const B=P.B;for(let r=0;r<4;r++)B(P.ell(0,0,150-r*28,120-r*26,PI_,2*PI_,26),r?5:11);B([[-150,0],[150,0]],6);
+   for(let k=0;k<7;k++){const p=[];for(let i=0;i<=12;i++)p.push([-135+k*45+Math.sin(i*0.6+k)*12,6+i*22]);B(p,3);}
+   P.text('GOOD',-70,345,64,'BRGloria');B([[-80,360],[90,357]],5);},
+ jellyDriftG(P){BRW_DESIGNS.jellyDrift(P);P.text('GOOD',-70,470,64,'BRGloria');P.B([[-80,485],[90,482]],5);},
+ jellyHunterB(P){BRW_DESIGNS.jellyHunter(P);P.text('BAD',-55,480,70,'BRGloria',BRW_RED);P.B([[-65,495],[75,492]],5,BRW_RED);},
+ jellyDarter(P){const B=P.B;B([[-60,-200],[0,-260],[60,-200],[70,0],[0,40],[-70,0],[-60,-200]],11);P.blob(-22,-150,13,BRW_RED);P.blob(22,-150,13,BRW_RED);
+   for(let k=0;k<5;k++)B([[-50+k*25,30],[-60+k*25+(k-2)*6,330]],5);P.text('BAD',-55,420,70,'BRGloria',BRW_RED);P.B([[-65,435],[75,432]],5,BRW_RED);},
+ jellyLeviathan(P){const B=P.B;B(P.ell(0,0,300,200,PI_,2*PI_,40),14);for(let i=0;i<10;i++){const a=-300+i*60;B(P.ell(a+30,0,30,20,0,PI_,8),7);}
+   P.blob(-80,-90,22,BRW_RED);P.blob(80,-90,22,BRW_RED);
+   for(let k=0;k<12;k++){const p=[];for(let i=0;i<=14;i++)p.push([-270+k*49+Math.sin(i*0.5+k)*18,20+i*24]);B(p,k%2?4:8);}
+   B([[300,330],[300,300]],3);B(P.ell(300,290,6,6,0,6.3,8),3);B([[290,310],[310,310]],3);B([[300,330],[292,345]],3);B([[300,330],[308,345]],3);
+   P.text('BAD',-55,440,70,'BRGloria',BRW_RED);P.B([[-65,455],[75,452]],5,BRW_RED);},
+ phoneLive(P){const B=P.B;B([[-110,-220],[110,-222],[118,222],[-114,224],[-110,-220]],12);B([[-90,-180],[92,-180],[94,180],[-92,182],[-90,-180]],5);P.blob(0,-200,6);
+   P.blob(-52,-6,14,BRW_RED);P.text('LIVE',-30,14,62,'BRMarker');B(P.ell(0,120,22,22,0,6.3,12),4);},
+ eyeClosed(P){const B=P.B;B(P.ell(0,-40,200,90,0.15,PI_-0.15,24),10);for(let i=0;i<7;i++){const a=0.4+i*0.38,x=Math.cos(a)*190,y=-40+Math.sin(a)*86;B([[x,y],[x*1.12,y+40]],5);}
+   P.BR([[190,10],[196,60],[190,110],[198,150]],10);P.blob(198,165,13,BRW_RED);},
+ boneSnap(P){const B=P.B,end=(x,y,f)=>{B(P.ell(x,y-22,26,24,0,6.3,12),9);B(P.ell(x,y+22,26,24,0,6.3,12),9);};
+   end(-230,0);B([[-205,-16],[-40,-14],[-20,-30],[-5,-8],[10,-26]],9);B([[-205,16],[-40,16],[-22,4],[-8,22],[6,8]],9);
+   end(230,40);B([[205,24],[70,10],[52,-6],[40,14],[28,-2]],9);B([[205,56],[70,44],[54,30],[40,50],[30,36]],9);
+   B([[-30,-46],[-20,-62]],4);B([[22,-40],[34,-58]],4);B([[0,60],[8,80]],4);},
+ bones(P){const B=P.B,bone=(r)=>{const c=Math.cos(r),s=Math.sin(r),T=(x,y)=>[x*c-y*s,x*s+y*c];
+     B([T(-180,-14),T(180,-14)],9);B([T(-180,14),T(180,14)],9);[[-200,1],[200,-1]].forEach(([x])=>{B(P.ell(T(x,-22)[0],T(x,-22)[1],24,22,0,6.3,12),9);B(P.ell(T(x,22)[0],T(x,22)[1],24,22,0,6.3,12),9);});};
+   bone(0.6);bone(-0.6);},
+ whip(P){const B=P.B;B([[-300,200],[-170,70]],26);B([[-302,202],[-322,222]],12);for(let i=0;i<4;i++)B([[-280+i*30,180-i*30],[-268+i*30,192-i*30]],4);
+   const p=[[-170,70]];for(let i=1;i<=40;i++){const t=i/40;p.push([-170+t*360+Math.cos(t*7)*90*t,70-Math.sin(t*7)*110*t-t*60]);}B(p,12-0,null,0.2);B([p[40],[p[40][0]+40,p[40][1]-10]],3);},
+ trophy(P){const B=P.B;B([[-130,-200],[130,-200],[120,-60],[60,20],[30,60],[30,120],[-30,120],[-30,60],[-60,20],[-120,-60],[-130,-200]],10);
+   B(P.ell(-150,-120,40,55,1.6,4.7,12),8);B(P.ell(150,-120,40,55,-1.6,1.6,12),8);B([[-90,120],[90,120],[100,170],[-100,170],[-90,120]],10);
+   B([[0,-215],[0,-260]],6);B(P.ell(0,-275,18,18,0,6.3,10),6);B([[-80,190],[80,190]],5);},
+ gummyBlood(P){const B=P.B;const g=[[-40,-170],[-80,-200],[-90,-160],[-70,-130],[-90,-60],[-140,-50],[-150,0],[-100,10],[-100,120],[-130,170],[-60,180],[-30,130],[30,130],[60,180],[130,170],[100,120],[100,10],[150,0],[140,-50],[90,-60],[70,-130],[90,-160],[80,-200],[40,-170],[-40,-170]];B(g,10);
+   P.blob(-28,-120,7);P.blob(28,-120,7);B([[-18,-88],[0,-96],[18,-88]],5);P.BR([[12,-90],[16,-40],[12,0],[18,40]],9);P.blob(18,52,12,BRW_RED);P.BR([[-90,-150],[-86,-110]],7);P.blob(-86,-100,8,BRW_RED);},
+ gummySkeleton(P){const B=P.B;const g=[[-40,-170],[-80,-200],[-90,-160],[-70,-130],[-90,-60],[-140,-50],[-150,0],[-100,10],[-100,120],[-130,170],[-60,180],[-30,130],[30,130],[60,180],[130,170],[100,120],[100,10],[150,0],[140,-50],[90,-60],[70,-130],[90,-160],[80,-200],[40,-170],[-40,-170]];B(g,10);
+   B(P.ell(0,-120,40,36,0,6.3,14),5);P.blob(-14,-125,6);P.blob(14,-125,6);B([[0,-84],[0,90]],5);for(let i=0;i<4;i++)B(P.ell(0,-40+i*26,55-i*6,12,0.2,PI_-0.2,8),4);
+   B([[-50,-55],[-120,-20]],4);B([[50,-55],[120,-20]],4);B(P.ell(0,100,40,18,0,6.3,10),4);B([[-25,110],[-70,165]],4);B([[25,110],[70,165]],4);},
+ globeRed(P){const B=P.B;B(P.ell(0,0,200,200,0,6.3,36),10);B(P.ell(0,0,90,200,0,6.3,30),3,'rgba(22,17,12,0.5)');B([[-200,0],[200,0]],3,'rgba(22,17,12,0.5)');
+   [[-90,-80,[[-150,-120],[-60,-150],[-20,-90],[-60,-30],[-130,-40]]],[40,30,[[0,-20],[90,-50],[140,10],[100,90],[20,80]]],[-60,100,[[-120,60],[-40,70],[-30,140],[-100,150]]]].forEach(([a,b,pts])=>{B(pts.concat([pts[0]]),6);});
+   [[-90,-90,34],[70,20,40],[-70,110,24],[110,60,18]].forEach(([x,y,r])=>P.blob(x,y,r,BRW_RED));},
+ toothBroken(P){const B=P.B;B([[-60,-260],[-80,-120],[-70,-20],[-40,80],[-10,150],[5,110],[25,120],[20,60],[50,-20],[70,-120],[60,-260],[-60,-260]],10);
+   B([[-60,-260],[-40,-300],[0,-310],[40,-300],[60,-260]],8);B([[30,40],[0,-30],[20,-100]],4);B([[-30,10],[-10,-40]],3);B([[5,110],[-5,170],[10,200]],3,'rgba(22,17,12,0.6)');B([[30,160],[45,175]],5);},
+ aiRod(P){const B=P.B;B([[-320,-18],[180,-18]],12);B([[-320,18],[180,18]],12);B([[-320,-18],[-350,0],[-320,18]],10);
+   B([[180,-34],[300,-34],[300,34],[180,34],[180,-34]],11);B([[300,0],[380,0]],10);B([[370,-40],[370,40]],10);for(let i=0;i<8;i++)B([[60+i*15,-18],[60+i*15,-34]],4);},
+ boltGun(P){const B=P.B;B([[-220,-60],[160,-60],[160,60],[-220,60],[-220,-60]],11);B([[160,-24],[260,-24],[260,24],[160,24]],9);B([[260,0],[300,0]],7);
+   B([[-60,60],[-80,220],[-10,230],[20,60]],11);B([[-30,60],[-20,110],[10,110]],6);for(let i=0;i<5;i++)B([[-190+i*30,-60],[-190+i*30,60]],3);},
+ skeleton(P){const B=P.B;B(P.ell(0,-300,50,58,0,6.3,16),8);P.blob(-18,-305,10);P.blob(18,-305,10);B([[-14,-262],[14,-262]],4);B([[0,-240],[0,40]],8);
+   for(let i=0;i<5;i++)B(P.ell(0,-200+i*30,70-i*5,14,0.2,PI_-0.2,10),5);B(P.ell(0,60,60,26,0,6.3,14),7);
+   B([[-60,-220],[-120,-80],[-110,40]],6);B([[60,-220],[120,-80],[110,40]],6);B([[-30,80],[-50,230],[-40,380]],7);B([[30,80],[50,230],[40,380]],7);B([[-40,380],[-80,392]],6);B([[40,380],[80,392]],6);},
+ vitruvian(P){const B=P.B;B(P.ell(0,20,300,300,0,6.3,48),7);B([[-250,-230],[250,-230],[250,290],[-250,290],[-250,-230]],7);
+   B(P.ell(0,-180,36,42,0,6.3,14),7);B([[0,-138],[0,90]],8);B([[-250,-80],[250,-80]],6);B([[-230,-210],[0,-100],[230,-210]],5);
+   B([[0,90],[-60,290]],7);B([[0,90],[60,290]],7);B([[0,90],[-190,250]],5);B([[0,90],[190,250]],5);},
+ evolution(P){const B=P.B;const fig=(x,s,hunch,stick)=>{const hy=-150*s;B(P.ell(x+hunch*40,hy,16,18,0,6.3,10),5);B([[x+hunch*30,hy+18],[x,hy+90*s],[x-6,-10]],6);
+     B([[x,hy+40*s],[x+30+hunch*20,hy+(90+hunch*40)*s]],5);B([[x-6,-10],[x-26,40]],6);B([[x-6,-10],[x+18,40]],6);if(stick)B([[x+30,hy+90*s],[x+60,40]],3);};
+   fig(-320,0.75,1.4,1);fig(-170,0.85,1.0,1);fig(-20,0.95,0.6,0);fig(130,1.05,0.2,0);fig(280,1.1,0,0);B([[-380,42],[340,42]],4);},
+ evolutionTwist(P){BRW_DESIGNS.evolution(P);const B=P.B;B(P.ell(320,-90,30,14,PI_,2*PI_,10),5);B([[290,-90],[350,-90]],5);B(P.ell(320,-88,30,10,0,PI_,10),5);B([[294,-80],[346,-80]],3,BRW_RED);P.text('?',360,-160,60,'BRGloria',BRW_RED);},
+ shuttleBoom(P){const B=P.B;B([[-60,140],[-60,-120],[0,-200],[60,-120],[60,140],[-60,140]],9);B([[-60,60],[-130,140],[-60,140]],8);B([[60,60],[130,140],[60,140]],8);
+   const s=[];for(let i=0;i<=24;i++){const a=i/24*6.283,r=(i%2?110:180)*(0.85+Math.sin(i*2.1)*0.15);s.push([150+Math.cos(a)*r,-170+Math.sin(a)*r]);}B(s,7);P.fill(s,'rgba(150,30,20,0.45)');
+   [[300,-300],[340,-120],[230,-340],[10,-330]].forEach(([x,y])=>{B([[x,y],[x+20,y-14]],6);B([[150,-170],[x,y]],2,'rgba(22,17,12,0.5)');});
+   for(let i=0;i<4;i++)B([[-40+i*25,140],[-50+i*25,220+i*10]],3);}
+});
+const BRW_DESIGN_KEYS = Object.keys(BRW_DESIGNS).filter(k => k !== 'jellyDrift' && k !== 'jellyHunter' && k !== 'secCam'); // cameras are placed on their own, high up
 const BRW_STAMPABLE = ['shackleRow', 'chicken', 'pig', 'fishHook', 'crackedEgg', 'meatHook', 'milkBottle', 'cow'];
 const brwBoundsCache = {};
 function brwBounds(key){ // the design's size, measured once
@@ -5150,21 +5281,15 @@ function brwDeepCanvas(kind, r){
 }
 
 // pick how a drawing looks this time: size, place, ink, tilt, mirror, stamped, scrubbed
-function brwDrawingLook(r, tier, wide){
+function brwDrawingLook(r, tier){ // plain black ink; size, tilt, mirror and the odd stamped row are the only twists
   const deep = tier === 't4';
   const keys = (tier === 't1' ? BRW_DESIGN_KEYS.filter(k => k !== 'husbandry' && k !== 'pedigree') : BRW_DESIGN_KEYS);
   const key = brwPick(r, keys);
   const o = { mirror: r() < 0.5, rot: (r() - 0.5) * 0.3 };
-  const pI = r();
-  o.ink = pI < (deep ? 0.5 : 0.68) ? null : pI < (deep ? 0.72 : 0.8) ? BRW_RED : pI < (deep ? 0.82 : 0.88) ? BRW_CHALK : pI < 0.94 ? BRW_FADE : BRW_SCR;
-  if(key === 'husbandry' || key === 'pedigree' || key === 'eggCluster') o.mirror = false;
-  if(r() < (deep ? 0.25 : 0.1)) o.rot = (r() - 0.5) * 1.2;
-  if(r() < (deep ? 0.14 : 0.04)) o.rot += Math.PI; // upside down
-  if(r() < 0.08) o.scrub = true;
-  const pS = r();
-  let size = pS < 0.18 ? 'tiny' : (wide && pS > (deep ? 0.75 : 0.86)) ? 'huge' : 'normal';
-  if(size === 'normal' && BRW_STAMPABLE.includes(key) && r() < (deep ? 0.2 : 0.1)) o.stamp = 3;
-  if(size === 'huge'){ o.ink = r() < 0.7 ? 'rgba(30,22,14,0.24)' : 'rgba(122,8,6,0.3)'; o.stamp = 0; o.scrub = false; }
+  if(/husbandry|pedigree|eggCluster|phoneLive|jelly|evolution|trophy|rosette|lambTag/.test(key)) o.mirror = false; // anything with writing on it reads the right way round
+  if(deep && r() < 0.04) o.rot += Math.PI;
+  const size = r() < 0.18 ? 'tiny' : 'normal';
+  if(size === 'normal' && BRW_STAMPABLE.includes(key) && r() < 0.1) o.stamp = 3;
   return { key, o, size };
 }
 
@@ -5213,6 +5338,7 @@ function brwBuild(idx, rec){
   rec.decor = decor;
   let slots = brwSlots.slice();
   if(idx === 0 && rwPosterSpot) slots = slots.filter(s => Math.hypot(s.x - rwPosterSpot.x, s.z - rwPosterSpot.z) > rwPosterSpot.r);
+  if(idx === 0 && brwBrokenSpot) slots = slots.filter(s => Math.hypot(s.x - brwBrokenSpot.x, s.z - brwBrokenSpot.z) > brwBrokenSpot.r);
   for(let i = slots.length - 1; i > 0; i--){ const j = Math.floor(r() * (i + 1)); [slots[i], slots[j]] = [slots[j], slots[i]]; }
   const group = rec.group;
   const place = (canvas, w, h, slot, yMid, dx) => {
@@ -5246,18 +5372,38 @@ function brwBuild(idx, rec){
   const jobs = [];
   let tq = 0; // written lines used on this floor (max 3; 2 on the last floor so no line ever repeats)
   const maxTq = idx >= 200 ? 2 : 3;
-  const n = Math.min(slots.length, deep ? 5 + Math.floor(r() * 3) : 3 + (r() < 0.5 ? 1 : 0));
+  const fh = k => brwHash(idx * 31 + k * 7919);
+  const brushFloor = idx !== 0 && fh(3) < (deep ? 0.45 : 0.3); // a big painted word every few floors
+  const spiralFloor = idx > 10 && fh(4) < (deep ? 0.18 : 0.07);
+  const messFloor = idx > 20 && fh(2) < 0.08;                     // now and then a room covered in ramblings
+  const camFloor = idx > 3 && fh(1) < 0.1;                        // cameras watching from the corners
+  let brushDone = false, spiralDone = false, mess = 0;
+  const n = Math.min(slots.length, 3 + (r() < 0.5 ? 1 : 0) + (deep ? 1 : 0) + (messFloor ? 2 : 0));
   for(let q = 0; q < n; q++){
     const s = slots[q], H = s.ceil - s.floor;
-    const wantText = tq < maxTq && (deep ? r() < 0.75 : r() >= 0.25);
-    if(!wantText && deep && r() < 0.55){
-      const kind = brwPick(r, ['manic', 'manic', 'claw', 'spiral', 'tally']), seed = r() * 1e9 | 0;
-      const w = kind === 'manic' ? Math.min(s.wide ? 2.6 : 2.0, H * 0.8) : Math.min(1.6, H * 0.55) * (0.8 + r() * 0.3);
-      const y = s.floor + H * (kind === 'manic' ? 0.52 : 0.4 + r() * 0.25);
-      jobs.push(() => { const c = brwDeepCanvas(kind, brwRng(seed)); place(c, w, w * c.height / c.width, s, y); });
-    } else if(!wantText){
-      const look = brwDrawingLook(r, tier, s.wide), seed = r() * 1e9 | 0;
-      const base = look.size === 'tiny' ? 0.22 + r() * 0.2 : look.size === 'huge' ? Math.min(2.3, H * 0.85) : Math.min(1.25, H * 0.42) * (0.75 + r() * 0.45);
+    if(brushFloor && !brushDone && (s.wide || q === n - 1)){
+      brushDone = true;
+      const word = BRW_BRUSH_DECK[(idx * 7 + Math.floor(fh(5) * 1000)) % BRW_BRUSH_DECK.length], arrow = r() < 0.35, seed = r() * 1e9 | 0;
+      const w = Math.min(s.wide ? 2.3 : 1.6, H * 0.9), y = s.floor + H * (0.48 + r() * 0.12);
+      jobs.push(() => { const c = brwBrushCanvas(word, brwRng(seed), arrow); place(c, w, w * c.height / c.width, s, y); });
+      continue;
+    }
+    if(spiralFloor && !spiralDone){
+      spiralDone = true;
+      const seed = r() * 1e9 | 0, w = Math.min(1.5, H * 0.55) * (0.85 + r() * 0.25), y = s.floor + H * (0.45 + r() * 0.15);
+      jobs.push(() => place(brwDeepCanvas('spiral', brwRng(seed)), w, w, s, y));
+      continue;
+    }
+    if(messFloor && mess < 3){
+      mess++;
+      const seed = r() * 1e9 | 0, w = Math.min(s.wide ? 2.6 : 1.9, H * 1.0), y = s.floor + H * 0.5;
+      jobs.push(() => place(brwRambleCanvas(brwRng(seed), deck), w, w * 1000 / 1600, s, y));
+      continue;
+    }
+    const wantText = tq < maxTq && r() >= 0.22;
+    if(!wantText){
+      const look = brwDrawingLook(r, tier), seed = r() * 1e9 | 0;
+      const base = look.size === 'tiny' ? 0.22 + r() * 0.2 : Math.min(1.25, H * 0.42) * (0.75 + r() * 0.45);
       const hp = r(), dxp = (r() - 0.5) * 0.5;
       jobs.push(() => {
         const c = brwDrawCanvas(look.key, look.o, brwRng(seed));
@@ -5266,27 +5412,26 @@ function brwBuild(idx, rec){
         if(h > H * 0.9){ h = H * 0.9; w = h * asp; }
         let y;
         if(look.size === 'tiny') y = hp < 0.6 ? s.floor + h / 2 + 0.04 + hp * 0.2 : s.ceil - h / 2 - 0.08 - (hp - 0.6) * 0.3; // down by the carpet or up by the ceiling
-        else if(look.size === 'huge') y = s.floor + H / 2;
         else y = s.floor + H * (0.3 + hp * 0.38);
         y = Math.max(s.floor + h / 2 + 0.02, Math.min(s.ceil - h / 2 - 0.02, y));
-        place(c, w, h, s, y, look.size === 'huge' ? 0 : dxp);
+        place(c, w, h, s, y, dxp);
       });
     } else {
-      let style, text;
+      let text, red = false;
       const g = info.base + tq;
-      if(brwHash(g) < BRW_RED_CHANCE[tier]){ style = 'red'; const rd = idx >= BRW_DEEP_RED_LEVEL ? BRW_DECKS.red4 : BRW_DECKS.red; text = rd[brwRedIndex(g) % rd.length]; }
-      else {
-        text = deck[brwTextIndex(info, tq) % deck.length];
-        const p = r();
-        style = BRW_BLUE_SET.has(text) ? (p < 0.5 ? 'notes' : p < 0.8 ? 'marker' : 'pen')
-              : tier === 't1' ? (p < 0.3 ? 'marker' : p < 0.6 ? 'pen' : p < 0.75 ? 'scratch' : p < 0.88 ? 'faded' : 'chalk')
-              : tier === 't2' ? (p < 0.28 ? 'marker' : p < 0.5 ? 'spray' : p < 0.72 ? 'pen' : p < 0.86 ? 'scratch' : 'chalk')
-              : tier === 't3' ? (p < 0.3 ? 'spray' : p < 0.52 ? 'marker' : p < 0.74 ? 'pen' : p < 0.9 ? 'scratch' : 'chalk')
-              :                 (p < 0.28 ? 'spray' : p < 0.48 ? 'pen' : p < 0.66 ? 'scratch' : p < 0.82 ? 'marker' : p < 0.92 ? 'faded' : 'chalk');
-      }
+      if(brwHash(g) < BRW_RED_CHANCE[tier]){ const rd = idx >= BRW_DEEP_RED_LEVEL ? BRW_DECKS.red4 : BRW_DECKS.red; text = rd[brwRedIndex(g) % rd.length];
+        red = (tier === 't1' || tier === 't2') ? true : r() < 0.55; } // red stays occasional on the lower floors too
+      else text = deck[brwTextIndex(info, tq) % deck.length];
       const w = Math.min(2.4, H * 0.75) * (0.8 + r() * 0.35), y = s.floor + H * (0.45 + r() * 0.18), seed = r() * 1e9 | 0;
-      jobs.push(() => place(brwTextCanvas(text, style, brwRng(seed), deep), w, w / 2, s, y));
+      jobs.push(() => place(red ? brwTextCanvas(text, 'redDrip', brwRng(seed), false) : brwPenCanvas(text, brwRng(seed)), w, w / 2, s, y));
       tq++;
+    }
+  }
+  if(camFloor){ // 2-3 cameras high up at the ends of walls, looking into the room
+    const k = 2 + (fh(6) < 0.5 ? 1 : 0);
+    for(let q = n; q < Math.min(slots.length, n + k); q++){
+      const s = slots[q], end = r() < 0.5 ? -1 : 1, seed = r() * 1e9 | 0, w = 0.55;
+      jobs.push(() => { const c = brwDrawCanvas('secCam', { mirror: end > 0 }, brwRng(seed)); const h = w * c.height / c.width; place(c, w, h, s, s.ceil - h / 2 - 0.1, end * 0.6); });
     }
   }
   const run = () => {
