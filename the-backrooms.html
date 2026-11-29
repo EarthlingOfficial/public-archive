@@ -4810,58 +4810,326 @@ function slideCheckWalkIn(){
     if(along < 0.75 && along > -0.3 && sideways < 0.5){ slideStart(m.key); return; }
   }
 }
-function slideBuildRide(key){ // built far above everything, so the normal renderer just draws it
+// ── SLIDE COURSES ── each piece: length (m), turn (degrees, + = right), drop (m), speed (m/s),
+// roof: 'holes' (gaps in the top) or 'open' (top cut away), side: 1 right / -1 left cut away, deco: what you pass.
+const SLIDE_R = 0.85;
+const SLIDE_COURSES = {
+  vb: [ // the blue slide in the intro video
+    { len: 28, turn:   60, drop: 6,  v: 9 },
+    { len: 22, turn: -120, drop: 5,  v: 10, roof: 'holes', glow: 0xff5fd0 },
+    { len: 20, turn:   90, drop: 5,  v: 10, roof: 'holes', glow: 0xff5fd0 },
+    { len: 14, turn:  -40, drop: 3,  v: 10, roof: 'holes' },
+    { len: 32, turn:   70, drop: 4,  v: 7,  roof: 'open', deco: 'cables' },
+    { len: 24, turn: -150, drop: 7,  v: 10, roof: 'holes' },
+    { len: 18, turn:   60, drop: 4,  v: 10 },
+    { len: 60, turn: -470, drop: 18, v: 8,  roof: 'open', deco: 'shaft' },
+    { len: 24, turn:   60, drop: 3,  v: 9 },
+    { len: 40, turn:   12, drop: 3,  v: 6,  side: 1, deco: 'pink' },
+    { len: 28, turn:  -45, drop: 5,  v: 9,  roof: 'holes' },
+    { len: 14, turn:    0, drop: 2,  v: 8 },
+  ],
+  rw: [ // the green slide: our own course
+    { len: 24, turn:  -50, drop: 6,  v: 9 },
+    { len: 44, turn:  540, drop: 14, v: 9,  roof: 'holes', glow: 0x6fd0ff },
+    { len: 34, turn:  -80, drop: 5,  v: 7,  roof: 'open', deco: 'cables' },
+    { len: 48, turn:  120, drop: 20, v: 12 },
+    { len: 36, turn:  -18, drop: 3,  v: 6,  side: -1, deco: 'yellow' },
+    { len: 20, turn:   45, drop: 3,  v: 9 },
+    { len: 50, turn: -400, drop: 16, v: 8,  roof: 'open', deco: 'shaft' },
+    { len: 22, turn:   30, drop: 4,  v: 9,  roof: 'holes' },
+    { len: 14, turn:    0, drop: 2,  v: 8 },
+  ],
+};
+let slideSoftCap = null;
+function slideSoft(color, extra){ // soft shaded look for props, no lights needed
+  if(!slideSoftCap){
+    const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d');
+    const gr = g.createRadialGradient(50, 44, 4, 64, 64, 68); gr.addColorStop(0, '#ffffff'); gr.addColorStop(0.55, '#d2d2d2'); gr.addColorStop(1, '#6e6e6e');
+    g.fillStyle = gr; g.fillRect(0, 0, 128, 128); slideSoftCap = new THREE.CanvasTexture(c); slideSoftCap.colorSpace = THREE.SRGBColorSpace;
+  }
+  return new THREE.MeshMatcapMaterial(Object.assign({ matcap: slideSoftCap, color }, extra || {}));
+}
+const slideBasic = (color, extra) => new THREE.MeshBasicMaterial(Object.assign({ color }, extra || {}));
+const slideGlowMat = (r, g, b) => new THREE.MeshBasicMaterial({ color: new THREE.Color(r, g, b), toneMapped: false });
+function slideBox(parent, w, h, d, x, y, z, mat){ const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat); m.position.set(x, y, z); parent.add(m); return m; }
+function slideBall(parent, r, x, y, z, mat, sx, sy, sz){ const m = new THREE.Mesh(new THREE.SphereGeometry(r, 16, 12), mat); m.position.set(x, y, z); if(sx) m.scale.set(sx, sy, sz); parent.add(m); return m; }
+function slideRod(parent, a, b, r, mat){ // a cylinder from a to b
+  const d = b.clone().sub(a), m = new THREE.Mesh(new THREE.CylinderGeometry(r, r, d.length(), 10), mat);
+  m.position.copy(a).addScaledVector(d, 0.5); m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize()); parent.add(m); return m;
+}
+function slideCanvasTex(w, h, draw){ const c = document.createElement('canvas'); c.width = w; c.height = h; draw(c.getContext('2d'), w, h);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; return t; }
+function slidePlane(parent, w, h, mat, x, y, z, rx, ry, uvScale){ // uvScale: metres per texture repeat
+  const g = new THREE.PlaneGeometry(w, h);
+  if(uvScale){ const uv = g.attributes.uv; for(let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * w / uvScale, uv.getY(i) * h / uvScale); }
+  const m = new THREE.Mesh(g, mat); m.position.set(x, y, z); m.rotation.set(rx || 0, ry || 0, 0, 'YXZ'); parent.add(m); return m;
+}
+function slideNoise(g, w, h, n, a){ for(let i = 0; i < n; i++){ g.fillStyle = `rgba(0,0,0,${Math.random() * a})`; g.fillRect(Math.random() * w, Math.random() * h, 2 + Math.random() * 3, 2 + Math.random() * 3); } }
+// the path: one point per metre
+function slideCourse(segs){
+  const pts = [new THREE.Vector3()], info = [], ranges = []; let x = 0, y = 0, z = 0, h = 0;
+  segs.forEach((sg, k) => {
+    const n = Math.max(2, Math.round(sg.len)), dh = sg.turn * Math.PI / 180 / n, dy = sg.drop / n, i0 = pts.length - 1;
+    for(let i = 0; i < n; i++){ h += dh; x += Math.sin(h); z -= Math.cos(h); y -= dy; pts.push(new THREE.Vector3(x, y, z)); info.push({ sg, k, curv: dh }); }
+    ranges.push([i0, pts.length - 1]);
+  });
+  info.push(info[info.length - 1]);
+  const curve = new THREE.CatmullRomCurve3(pts, false, 'centripetal');
+  return { segs, pts, info, ranges, curve, L: curve.getLength() };
+}
+const slideInfoAt = (C, s) => C.info[Math.max(0, Math.min(C.info.length - 1, Math.round(s / C.L * (C.pts.length - 1))))];
+// a tube with parts cut away (mask), glossy, with a few faint bands
+let slideBandTex = null;
+function slideTubeMesh(curve, L, mask, color, perM, NR){
+  if(!slideBandTex){ slideBandTex = slideCanvasTex(256, 8, (g, w) => { g.fillStyle = '#fff'; g.fillRect(0, 0, w, 8); g.fillStyle = 'rgba(0,0,0,0.22)'; g.fillRect(0, 0, 14, 8); g.fillStyle = 'rgba(255,255,255,0.45)'; g.fillRect(14, 0, 3, 8); }); }
+  const NS = Math.max(6, Math.round(L * perM)), pos = [], uv = [], idx = [], up = new THREE.Vector3(0, 1, 0);
+  const T = new THREE.Vector3(), U = new THREE.Vector3(), V = new THREE.Vector3(), P = new THREE.Vector3();
+  for(let i = 0; i <= NS; i++){
+    const u = i / NS; curve.getPointAt(u, P); curve.getTangentAt(u, T);
+    U.copy(up).addScaledVector(T, -up.dot(T)).normalize(); V.crossVectors(T, U).normalize();
+    for(let j = 0; j <= NR; j++){ const a = j / NR * Math.PI * 2, ca = Math.cos(a), sa = Math.sin(a);
+      pos.push(P.x + (U.x * ca + V.x * sa) * SLIDE_R, P.y + (U.y * ca + V.y * sa) * SLIDE_R, P.z + (U.z * ca + V.z * sa) * SLIDE_R); uv.push(u * L / 3, j / NR); }
+  }
+  for(let i = 0; i < NS; i++) for(let j = 0; j < NR; j++){
+    if(mask && mask((i + 0.5) / NS * L, (j + 0.5) / NR * Math.PI * 2)) continue;
+    const a = i * (NR + 1) + j, b = a + NR + 1; idx.push(a, b, a + 1, b, b + 1, a + 1);
+  }
+  const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  geo.setIndex(idx); geo.computeVertexNormals();
+  return new THREE.Mesh(geo, new THREE.MeshMatcapMaterial({ matcap: slideMatcap(color), map: slideBandTex, side: THREE.DoubleSide }));
+}
+function slideCourseMask(C){
+  return (s, a) => {
+    const sg = slideInfoAt(C, s).sg, top = a < 1.15 || a > Math.PI * 2 - 1.15;
+    if(sg.roof === 'open' && top) return true;
+    if(sg.roof === 'holes' && (a < 0.7 || a > Math.PI * 2 - 0.7) && (s % 7) > 2.6 && (s % 7) < 4.4) return true;
+    if(sg.side === 1 && Math.abs(a - Math.PI / 2) < 1.3) return true;
+    if(sg.side === -1 && Math.abs(a - Math.PI * 1.5) < 1.3) return true;
+    return false;
+  };
+}
+// a decorative slide (the other one) along a list of points
+function slideOtherTube(grp, pts, color){
+  const m = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), Math.max(60, pts.length * 3), SLIDE_R, isMobile ? 14 : 20, false), new THREE.MeshMatcapMaterial({ matcap: slideMatcap(color), side: THREE.DoubleSide }));
+  grp.add(m); return m;
+}
+function slideSegFrame(C, k){
+  const [i0, i1] = C.ranges[k], a = C.pts[i0], b = C.pts[i1], M = C.pts[Math.round((i0 + i1) / 2)].clone();
+  const dir = b.clone().sub(a).setY(0); if(dir.lengthSq() < 1e-4) dir.set(0, 0, -1); dir.normalize();
+  return { i0, i1, a, b, M, dir, right: new THREE.Vector3(-dir.z, 0, dir.x) };
+}
+// open part 1: the other slide twisting past in the dark, hung on thin cables
+function slideDecoCables(grp, C, k, otherColor){
+  const F = slideSegFrame(C, k), up = new THREE.Vector3(0, 1, 0), op = [];
+  for(let i = 0; i <= 50; i++){ const t = i / 50 * 2 - 1;
+    op.push(F.M.clone().addScaledVector(F.dir, t * 34).addScaledVector(F.right, 7 * Math.sin(2.4 * t + 0.5)).addScaledVector(up, 6 + 2.5 * Math.cos(3.1 * t))); }
+  slideOtherTube(grp, op, otherColor);
+  const lp = [];
+  for(let i = 0; i < 46; i++){ const p = op[Math.floor(Math.random() * op.length)];
+    lp.push(p.x, p.y + 0.6, p.z, p.x + (Math.random() - 0.5) * 6, p.y + 40, p.z + (Math.random() - 0.5) * 6); }
+  for(let i = 0; i < 18; i++){ const p = C.pts[F.i0 + Math.floor(Math.random() * (F.i1 - F.i0))];
+    lp.push(p.x, p.y + 0.9, p.z, p.x + (Math.random() - 0.5) * 4, p.y + 40, p.z + (Math.random() - 0.5) * 4); }
+  const lg = new THREE.BufferGeometry(); lg.setAttribute('position', new THREE.Float32BufferAttribute(lp, 3));
+  grp.add(new THREE.LineSegments(lg, new THREE.LineBasicMaterial({ color: 0x4a525c })));
+}
+// open part 2: a big dark shaft with dim lights; the other slide spirals down inside it
+function slideDecoShaft(grp, C, k, otherColor){
+  const F = slideSegFrame(C, k), seg = C.pts.slice(F.i0, F.i1 + 1);
+  const cx = seg.reduce((s, p) => s + p.x, 0) / seg.length, cz = seg.reduce((s, p) => s + p.z, 0) / seg.length;
+  const Rh = seg.reduce((s, p) => s + Math.hypot(p.x - cx, p.z - cz), 0) / seg.length, Rs = Rh + 5.5;
+  const yTop = F.a.y + 14, yBot = F.b.y - 14, H = yTop - yBot;
+  const wall = slideCanvasTex(256, 256, (g, w, h) => {
+    g.fillStyle = '#3a3122'; g.fillRect(0, 0, w, h);
+    for(let x = 0; x < w; x += 16){ g.fillStyle = x % 32 ? 'rgba(255,230,160,0.05)' : 'rgba(0,0,0,0.12)'; g.fillRect(x, 0, 8, h); }
+    for(let i = 0; i < 26; i++){ g.fillStyle = `rgba(10,6,2,${0.15 + Math.random() * 0.3})`; g.beginPath(); g.ellipse(Math.random() * w, Math.random() * h, 8 + Math.random() * 30, 14 + Math.random() * 50, 0, 0, Math.PI * 2); g.fill(); }
+    slideNoise(g, w, h, 900, 0.25);
+  });
+  wall.repeat.set(10, H / 6);
+  const cyl = new THREE.Mesh(new THREE.CylinderGeometry(Rs, Rs, H, 48, 1, true), new THREE.MeshBasicMaterial({ map: wall, side: THREE.BackSide }));
+  cyl.position.set(cx, (yTop + yBot) / 2, cz); grp.add(cyl);
+  const lampMat = slideGlowMat(2.4, 1.9, 1.2), lamp = new THREE.BoxGeometry(0.5, 0.18, 0.18);
+  for(let i = 0; i < 16; i++){ const an = Math.random() * Math.PI * 2, y = yBot + 6 + Math.random() * (H - 10);
+    const m = new THREE.Mesh(lamp, lampMat); m.position.set(cx + Math.cos(an) * (Rs - 0.12), y, cz + Math.sin(an) * (Rs - 0.12)); m.rotation.y = -an + Math.PI / 2; grp.add(m); }
+  const sp = seg.length, turns = Math.abs(C.segs[k].turn) / 360 * 1.15, ri = Math.max(2.4, Rh * 0.42), ph = Math.atan2(F.a.z - cz, F.a.x - cz * 0 - cx) + Math.PI, sgn = Math.sign(C.segs[k].turn) || 1, op = [];
+  for(let i = 0; i <= 90; i++){ const t = i / 90, an = ph + sgn * t * turns * Math.PI * 2;
+    op.push(new THREE.Vector3(cx + Math.cos(an) * ri, yTop - 3 - t * (H - 8), cz + Math.sin(an) * ri)); }
+  slideOtherTube(grp, op, otherColor);
+  const lp = [];
+  for(let i = 0; i < 14; i++){ const p = op[Math.floor(Math.random() * op.length)]; lp.push(p.x, p.y + 0.6, p.z, p.x, yTop, p.z); }
+  const lg = new THREE.BufferGeometry(); lg.setAttribute('position', new THREE.Float32BufferAttribute(lp, 3));
+  grp.add(new THREE.LineSegments(lg, new THREE.LineBasicMaterial({ color: 0x2a2620 })));
+  const floor = new THREE.Mesh(new THREE.CircleGeometry(Rs, 40), slideBasic(0x14110c)); floor.rotation.x = -Math.PI / 2; floor.position.set(cx, yBot, cz); grp.add(floor);
+}
+// glow coming through the roof holes
+function slideDecoGlow(grp, C, k, color){
+  const F = slideSegFrame(C, k), c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d');
+  const gr = g.createRadialGradient(32, 32, 0, 32, 32, 32); gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = gr; g.fillRect(0, 0, 64, 64);
+  const mat = new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), color, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, opacity: 0.8 });
+  const s0 = F.i0 / (C.pts.length - 1) * C.L, s1 = F.i1 / (C.pts.length - 1) * C.L;
+  for(let s = Math.ceil(s0 / 7) * 7 + 3.5; s < s1; s += 7){ const p = C.curve.getPointAt(Math.min(1, s / C.L)); const sp = new THREE.Sprite(mat); sp.position.set(p.x, p.y + 2.4, p.z); sp.scale.set(4.5, 4.5, 1); grp.add(sp); }
+}
+// a room you pass through the side opening
+function slideTeddy(parent, x, y, z, s, color, faceY){
+  const t = new THREE.Group(), m = slideSoft(color), dk = slideSoft(0x3a2630);
+  slideBall(t, 0.55 * s, 0, 0.62 * s, 0, m, 1, 1.12, 0.9); slideBall(t, 0.4 * s, 0, 1.42 * s, 0, m);
+  [-1, 1].forEach(q => { slideBall(t, 0.14 * s, q * 0.28 * s, 1.75 * s, 0, m); slideBall(t, 0.19 * s, q * 0.56 * s, 0.85 * s, 0.1 * s, m, 1, 1.5, 1);
+    slideBall(t, 0.23 * s, q * 0.3 * s, 0.2 * s, 0.25 * s, m, 1, 0.8, 1.3); slideBall(t, 0.05 * s, q * 0.13 * s, 1.5 * s, 0.35 * s, dk); });
+  slideBall(t, 0.15 * s, 0, 1.36 * s, 0.34 * s, slideSoft(0xfff0f5), 1, 0.8, 1); slideBall(t, 0.05 * s, 0, 1.4 * s, 0.48 * s, dk);
+  t.position.set(x, y, z); t.rotation.y = faceY; parent.add(t);
+}
+function slideDecoRoom(grp, C, k, kind){
+  const F = slideSegFrame(C, k), sx = -(C.segs[k].side || 1), L = (F.i1 - F.i0) + 10, D = 15, H = 5.4;
+  const room = new THREE.Group(); room.position.set(F.M.x, F.M.y - 1.25, F.M.z); room.rotation.y = Math.atan2(F.dir.x, F.dir.z); grp.add(room);
+  const X = v => sx * v, near = 1.45, far = near + D, mid = (near + far) / 2, faceSlide = sx > 0 ? -Math.PI / 2 : Math.PI / 2;
+  const pink = kind === 'pink';
+  const wallTex = pink ? null : slideCanvasTex(128, 128, (g, w, h) => { g.fillStyle = '#c8b25a'; g.fillRect(0, 0, w, h); for(let x = 0; x < w; x += 16){ g.fillStyle = 'rgba(120,96,30,0.18)'; g.fillRect(x, 0, 5, h); } slideNoise(g, w, h, 300, 0.12); });
+  const wallM = pink ? slideBasic(0xc472b0) : slideBasic(0xffffff, { map: wallTex }), endM = pink ? slideBasic(0xa95a98) : slideBasic(0xd8d8d8, { map: wallTex });
+  const floorM = pink ? slideBasic(0xd9a2cc) : slideBasic(0x7e6a3c), ceilM = pink ? slideBasic(0xe9bcde) : slideBasic(0xd4cba0);
+  slidePlane(room, D, L, floorM, X(mid), 0, 0, -Math.PI / 2, 0);
+  slidePlane(room, D, L, ceilM, X(mid), H, 0, Math.PI / 2, 0);
+  slidePlane(room, L, H, wallM, X(far), H / 2, 0, 0, sx > 0 ? -Math.PI / 2 : Math.PI / 2, pink ? 0 : 1.5);
+  slidePlane(room, D, H, endM, X(mid), H / 2, -L / 2, 0, 0, pink ? 0 : 1.5);
+  slidePlane(room, D, H, endM, X(mid), H / 2, L / 2, 0, Math.PI, pink ? 0 : 1.5);
+  slidePlane(room, L, 2.2, wallM, X(near), H - 1.1, 0, 0, sx > 0 ? Math.PI / 2 : -Math.PI / 2, pink ? 0 : 1.5); // wall above the opening
+  const panel = slideGlowMat(1.9, 1.85, 1.75);
+  for(let z = -L / 2 + 5; z < L / 2 - 3; z += 7) slidePlane(room, 2.6, 0.7, panel, X(mid), H - 0.02, z, Math.PI / 2, 0);
+  if(pink){
+    const white = slideSoft(0xfff4fa), rose = slideSoft(0xf0a6d0), deep = slideSoft(0xe070b4);
+    const bz = -L / 2 + 6, bx = X(far - 3);
+    slideBox(room, 2.5, 0.45, 3.4, bx, 0.3, bz, white); slideBox(room, 2.3, 0.3, 3.2, bx, 0.66, bz, slideSoft(0xffffff));
+    slideBox(room, 2.36, 0.12, 2.0, bx, 0.84, bz + 0.6, deep); slideBox(room, 1.4, 0.24, 0.6, bx, 0.92, bz - 1.2, white);
+    slideBox(room, 2.5, 1.5, 0.2, bx, 0.95, bz - 1.75, deep);
+    slideTeddy(room, X(far - 2.3), 0, bz + 5, 2.3, 0xf3d2c0, faceSlide);
+    slideTeddy(room, X(mid + 2), 0, L / 2 - 6, 1.5, 0xe9c4e0, faceSlide);
+    slideTeddy(room, bx, 0.9, bz - 0.9, 0.55, 0xf7e0d0, faceSlide);
+    const table = (x, z) => { slideBox(room, 1.6, 0.1, 1.0, x, 0.75, z, white);
+      [[-0.7, -0.42], [0.7, -0.42], [-0.7, 0.42], [0.7, 0.42]].forEach(([a, b]) => slideBox(room, 0.08, 0.75, 0.08, x + a, 0.37, z + b, white));
+      [[-1.1, 0], [1.1, 0], [0, -0.85], [0, 0.85]].forEach(([a, b]) => { slideBox(room, 0.5, 0.08, 0.5, x + a, 0.45, z + b, rose); slideBox(room, 0.5, 0.5, 0.06, x + a * 1.3, 0.72, z + b * 1.3, rose).rotation.y = Math.atan2(a, b); }); };
+    table(X(near + 5), -3); table(X(near + 6.5), 5);
+    slideBall(room, 0.42, X(near + 3.5), 2.7, 1, slideSoft(0x4fd04a), 1, 1.15, 1);
+    slideRod(room, new THREE.Vector3(X(near + 3.5), 2.25, 1), new THREE.Vector3(X(near + 3.4), 0.9, 1.1), 0.01, slideSoft(0xffffff));
+    const rug = new THREE.Mesh(new THREE.CircleGeometry(2.6, 32), slideBasic(0xffd2ea)); rug.rotation.x = -Math.PI / 2; rug.position.set(X(mid), 0.01, 1); room.add(rug);
+    for(let z = -L / 2 + 10; z < L / 2 - 4; z += 3.5){ slideBox(room, 0.4, 0.06, 2.4, X(far - 0.22), 2.0, z, white);
+      ['#ff7fbf', '#7fd0ff', '#ffe27f', '#9fef8f'].forEach((c, i) => slideBox(room, 0.3, 0.3, 0.3, X(far - 0.25), 2.2, z - 0.9 + i * 0.6, slideSoft(new THREE.Color(c).getHex()))); }
+  } else { // the yellow room: rows of chairs facing an old TV
+    const chair = slideSoft(0x6a5a3a), tvX = X(far - 1.4);
+    for(let r = 0; r < 3; r++) for(let c = 0; c < 5; c++){ const x = X(near + 4 + r * 2.2), z = -4 + c * 2;
+      slideBox(room, 0.55, 0.08, 0.55, x, 0.48, z, chair); slideBox(room, 0.06, 0.55, 0.55, x - sx * 0.27, 0.78, z, chair); }
+    slideBox(room, 0.8, 0.8, 1.2, tvX, 0.4, 0, slideSoft(0x3a3026));
+    slideBox(room, 0.9, 1.0, 1.3, tvX, 1.3, 0, slideSoft(0x22201c));
+    const scr = slidePlane(room, 1.05, 0.8, slideGlowMat(1.4, 1.5, 1.6), tvX - sx * 0.46, 1.32, 0, 0, faceSlide);
+    slideBox(room, 0.12, 2.3, 1.1, X(far - 0.06), 1.15, -L / 2 + 6, slideBasic(0x2a1c10));
+    slideBox(room, 0.9, H, 0.9, X(mid), H / 2, -L / 2 + 10, slideBasic(0xbfa752, { map: wallTex }));
+    slideBox(room, 0.9, H, 0.9, X(mid), H / 2, L / 2 - 8, slideBasic(0xbfa752, { map: wallTex }));
+  }
+}
+// ── THE END ROOM ── tiled, like the end of the intro video. Both slides land here.
+function slideEndRoom(grp, key){
+  const room = new THREE.Group(); grp.add(room);
+  const tile = slideCanvasTex(256, 256, (g, w, h) => { g.fillStyle = '#d3dde1'; g.fillRect(0, 0, w, h); slideNoise(g, w, h, 500, 0.05); g.fillStyle = '#a7b4ba'; for(let i = 0; i <= 8; i++){ g.fillRect(i * 32 - 1, 0, 3, h); g.fillRect(0, i * 32 - 1, w, 3); } });
+  const pool = slideCanvasTex(256, 256, (g, w, h) => { g.fillStyle = '#b8d0dc'; g.fillRect(0, 0, w, h); slideNoise(g, w, h, 500, 0.05); g.fillStyle = '#8eaab8'; for(let i = 0; i <= 8; i++){ g.fillRect(i * 32 - 1, 0, 3, h); g.fillRect(0, i * 32 - 1, w, 3); } });
+  const plaster = slideCanvasTex(256, 256, (g, w, h) => { const gr = g.createLinearGradient(0, 0, 0, h); gr.addColorStop(0, '#b7ad9c'); gr.addColorStop(1, '#d6cdbd'); g.fillStyle = gr; g.fillRect(0, 0, w, h); slideNoise(g, w, h, 700, 0.06); });
+  const mTile = slideBasic(0xffffff, { map: tile, side: THREE.DoubleSide }), mPool = slideBasic(0xffffff, { map: pool, side: THREE.DoubleSide }), mPl = slideBasic(0xffffff, { map: plaster, side: THREE.DoubleSide });
+  // floors and ceiling
+  slidePlane(room, 18, 12, mTile, 0, 0, 6, -Math.PI / 2, 0, 2);
+  slidePlane(room, 18, 8, mPool, 0, -2.2, 16, -Math.PI / 2, 0, 2);
+  slidePlane(room, 18, 2.2, mPool, 0, -1.1, 12, 0, 0, 2);
+  slidePlane(room, 18, 20, slideBasic(0xd9d6cf), 0, 7, 10, Math.PI / 2, 0);
+  // back wall with the two slide holes
+  const sh = new THREE.Shape(); sh.moveTo(-9, 0); sh.lineTo(9, 0); sh.lineTo(9, 7); sh.lineTo(-9, 7); sh.lineTo(-9, 0);
+  [-3, 3].forEach(x => { const hp = new THREE.Path(); hp.absarc(x, 3.2, 0.93, 0, Math.PI * 2, true); sh.holes.push(hp); });
+  const bg = new THREE.ShapeGeometry(sh, 48), buv = bg.attributes.uv; for(let i = 0; i < buv.count; i++) buv.setXY(i, buv.getX(i) / 2, buv.getY(i) / 2);
+  room.add(new THREE.Mesh(bg, mTile));
+  // left wall with the dark doorway
+  const lw = new THREE.Shape(); lw.moveTo(-20, -2.2); lw.lineTo(0, -2.2); lw.lineTo(0, 3); lw.lineTo(-20, 3); lw.lineTo(-20, -2.2);
+  const dh = new THREE.Path(); dh.moveTo(-6.9, 0); dh.lineTo(-5.1, 0); dh.lineTo(-5.1, 2.6); dh.lineTo(-6.9, 2.6); dh.lineTo(-6.9, 0); lw.holes.push(dh);
+  const lg = new THREE.ShapeGeometry(lw), luv = lg.attributes.uv; for(let i = 0; i < luv.count; i++) luv.setXY(i, luv.getX(i) / 2, luv.getY(i) / 2);
+  const lm = new THREE.Mesh(lg, mTile); lm.position.x = -9; lm.rotation.y = Math.PI / 2; room.add(lm);
+  slidePlane(room, 20, 4, mPl, -9, 5, 10, 0, Math.PI / 2, 4);
+  slideBox(room, 4, 2.7, 1.8, -11.02, 1.3, 6, slideBasic(0x000000));
+  // right and far walls
+  slidePlane(room, 20, 5.2, mTile, 9, 0.4, 10, 0, -Math.PI / 2, 2); slidePlane(room, 20, 4, mPl, 9, 5, 10, 0, -Math.PI / 2, 4);
+  slidePlane(room, 18, 5.2, mTile, 0, 0.4, 20, 0, Math.PI, 2); slidePlane(room, 18, 4, mPl, 0, 5, 20, 0, Math.PI, 4);
+  // ledges and shelves, like the video
+  const ledge = slideSoft(0xe3dccf);
+  [[-8.8, 10, 0.4, 20], [8.8, 10, 0.4, 20]].forEach(([x, z, w, d]) => { slideBox(room, w, 0.22, d, x, 3.05, z, ledge); slideBox(room, w * 1.6, 0.22, d, x, 5.1, z, ledge); });
+  slideBox(room, 18, 0.22, 0.6, 0, 5.1, 19.7, ledge); slideBox(room, 18, 0.22, 0.4, 0, 3.05, 19.8, ledge);
+  slideBox(room, 18, 0.22, 0.5, 0, 5.6, 0.25, ledge);
+  [-6.5, 0, 6.5].forEach(x => slidePlane(room, 1.1, 0.8, slideBasic(0x101214), x, 6.25, 0.02, 0, 0));
+  slideBox(room, 18, 0.14, 0.32, 0, 0.0, 12.0, slideSoft(0xf2f4f5));
+  // lights
+  const panel = slideGlowMat(2.0, 2.0, 1.95);
+  [[-4.5, 4], [4.5, 4], [-4.5, 10], [4.5, 10], [-4.5, 16], [4.5, 16]].forEach(([x, z]) => slidePlane(room, 2.6, 0.6, panel, x, 6.98, z, Math.PI / 2, 0));
+  // railings along the edge, with a gap and a ladder in the middle
+  const metal = new THREE.MeshMatcapMaterial({ matcap: slideMatcap(0xc4cacf) });
+  [[-8.8, -1.1], [1.1, 8.8]].forEach(([x0, x1]) => {
+    for(let x = x0; x <= x1 + 0.01; x += (x1 - x0) / 5) slideRod(room, new THREE.Vector3(x, 0, 11.88), new THREE.Vector3(x, 1.05, 11.88), 0.035, metal);
+    slideRod(room, new THREE.Vector3(x0, 1.05, 11.88), new THREE.Vector3(x1, 1.05, 11.88), 0.04, metal);
+    slideRod(room, new THREE.Vector3(x0, 0.55, 11.88), new THREE.Vector3(x1, 0.55, 11.88), 0.03, metal);
+  });
+  [-0.45, 0.45].forEach(x => { slideRod(room, new THREE.Vector3(x, -2.2, 12.22), new THREE.Vector3(x, 0.9, 12.22), 0.035, metal);
+    slideRod(room, new THREE.Vector3(x, 0.9, 12.22), new THREE.Vector3(x, 0.9, 11.85), 0.035, metal); });
+  for(let y = -1.9; y < 0; y += 0.35) slideRod(room, new THREE.Vector3(-0.45, y, 12.22), new THREE.Vector3(0.45, y, 12.22), 0.025, metal);
+  // pool floats
+  const red = slideSoft(0xe0402c);
+  [[5.5, 0.12, 9], [-5, -2.08, 16.5]].forEach(([x, y, z]) => { const t = new THREE.Mesh(new THREE.TorusGeometry(0.45, 0.16, 12, 28), red); t.rotation.x = -Math.PI / 2; t.position.set(x, y, z); room.add(t); });
+  // both slides come out of the back wall onto chutes
+  const chutes = {};
+  [['vb', -3, 0x1fb8b4], ['rw', 3, 0x2fbf3a]].forEach(([k, x, col]) => {
+    const lip = new THREE.Mesh(new THREE.TorusGeometry(SLIDE_R + 0.03, 0.07, 14, 48), new THREE.MeshMatcapMaterial({ matcap: slideMatcap(new THREE.Color(col).offsetHSL(0, 0, 0.1).getHex()) }));
+    lip.position.set(x, 3.2, 0.04); room.add(lip);
+    if(k !== key){ const stub = new THREE.CatmullRomCurve3([new THREE.Vector3(x, 3.6, -4), new THREE.Vector3(x, 3.25, -1.5), new THREE.Vector3(x, 3.2, 0.3)]); room.add(slideTubeMesh(stub, stub.getLength(), null, col, 3, 24)); }
+    const cc = new THREE.CatmullRomCurve3([new THREE.Vector3(x, 3.2, 0.3), new THREE.Vector3(x, 2.9, 1.6), new THREE.Vector3(x, 2.0, 3.4), new THREE.Vector3(x, 1.0, 5.3), new THREE.Vector3(x, 0.48, 7.0), new THREE.Vector3(x, 0.36, 8.2)]);
+    const cm = slideTubeMesh(cc, cc.getLength(), (s, a) => Math.cos(a) > -0.08, col, 4, 28); room.add(cm);
+    [[1.9, 2.3], [4.6, 1.2], [7.0, 0.42]].forEach(([z, y]) => slideRod(room, new THREE.Vector3(x, 0, z), new THREE.Vector3(x, y - SLIDE_R + 0.05, z), 0.06, metal));
+    chutes[k] = cc;
+  });
+  // the game's name painted over the doorway
+  const sign = { vb: 'VEGAN BROS', rw: 'THE REAL WORLD' }[key];
+  brwFontsReady.then(() => {
+    const c = document.createElement('canvas'); c.width = 1400; c.height = 520; const g = c.getContext('2d'), r = brwRng(key === 'vb' ? 51 : 52);
+    const w = brwHandWidth(g, sign, 170, 'BRMarker'), sc = Math.min(1, 1300 / w);
+    brwHand(g, sign, 700 - w * sc / 2, 210, { size: 170 * sc, font: 'BRMarker', color: INTRO_INK, slope: -0.04, jit: 0.4 }, r);
+    brwBrush(g, [[560, 300], [640, 400], [700, 470]], 14, INTRO_INK, r, 0.1); brwBrush(g, [[640, 455], [702, 474], [712, 410]], 14, INTRO_INK, r, 0.1);
+    const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(5.2, 5.2 * 520 / 1400), new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false }));
+    m.position.set(-8.97, 4.0, 6.3); m.rotation.y = Math.PI / 2; room.add(m);
+  });
+  return { room, chute: chutes[key] };
+}
+function slideBuildRide(key){
   const mine = slideMouths.find(m => m.key === key), other = slideMouths.find(m => m.key !== key) || mine;
   const O = new THREE.Vector3(0, 4000, 0), grp = new THREE.Group(); grp.position.copy(O); scene.add(grp);
-  const path = (phase) => { const p = []; for(let i = 0; i <= 80; i++){ const t = i / 80, a = t * Math.PI * 5.2 + phase;
-    p.push(new THREE.Vector3(Math.cos(a) * 6 * (0.4 + t), -t * 70, Math.sin(a) * 6 * (0.4 + t) - t * 30)); } return new THREE.CatmullRomCurve3(p); };
-  const curve = path(0);
-  // my tube: made by hand so a middle stretch can be open on top
-  const R = 0.85, NS = 700, NR = 40, OPEN0 = 0.36, OPEN1 = 0.62, pos = [], uv = [], col = [], idx = [];
-  const up = new THREE.Vector3(0, 1, 0), T = new THREE.Vector3(), U = new THREE.Vector3(), V = new THREE.Vector3();
-  for(let i = 0; i <= NS; i++){
-    const t = i / NS, P = curve.getPointAt(t); curve.getTangentAt(t, T);
-    U.copy(up).addScaledVector(T, -up.dot(T)).normalize(); V.crossVectors(T, U).normalize();
-    const open = t > OPEN0 && t < OPEN1, a0 = open ? 1.2 : 0, a1 = open ? Math.PI * 2 - 1.2 : Math.PI * 2; // open stretch: the top third is gone
-    const shade = 0.55 + 0.45 * Math.sin(t * Math.PI);
-    for(let j = 0; j <= NR; j++){ const a = a0 + (a1 - a0) * j / NR;
-      pos.push(P.x + (U.x * Math.cos(a) + V.x * Math.sin(a)) * R, P.y + (U.y * Math.cos(a) + V.y * Math.sin(a)) * R, P.z + (U.z * Math.cos(a) + V.z * Math.sin(a)) * R);
-      uv.push(t * 34, j / NR); col.push(shade, shade, shade); }
-  }
-  for(let i = 0; i < NS; i++) for(let j = 0; j < NR; j++){ const a = i * (NR + 1) + j, b = a + NR + 1; idx.push(a, b, a + 1, b, b + 1, a + 1); }
-  const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
-  geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); geo.setIndex(idx); geo.computeVertexNormals();
-  // a few faint bands, like the intro (not many)
-  const bc = document.createElement('canvas'); bc.width = 256; bc.height = 8; const bx = bc.getContext('2d'); bx.fillStyle = '#ffffff'; bx.fillRect(0, 0, 256, 8);
-  bx.fillStyle = 'rgba(0,0,0,0.28)'; bx.fillRect(0, 0, 18, 8); bx.fillStyle = 'rgba(255,255,255,0.5)'; bx.fillRect(18, 0, 4, 8);
-  const band = new THREE.CanvasTexture(bc); band.wrapS = band.wrapT = THREE.RepeatWrapping;
-  const mineMesh = new THREE.Mesh(geo, new THREE.MeshMatcapMaterial({ matcap: slideMatcap(mine.color), map: band, vertexColors: true, side: THREE.DoubleSide, fog: false }));
-  grp.add(mineMesh);
-  // the other slide, coiling in the dark ahead and above, seen through the open roof
-  [0.4, 0.5, 0.58].forEach((tt, k) => {
-    const P = curve.getPointAt(tt), Tn = curve.getTangentAt(tt), Up = new THREE.Vector3(0, 1, 0).addScaledVector(Tn, -Tn.y).normalize();
-    const ax = P.clone().addScaledVector(Tn, 11 + k * 2).addScaledVector(Up, 2), pp = [];
-    for(let i = 0; i <= 60; i++){ const q = i / 60, an = q * Math.PI * 6 + k; pp.push(new THREE.Vector3(ax.x + Math.cos(an) * 3, ax.y + 22 - q * 44, ax.z + Math.sin(an) * 3)); }
-    const om = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pp), 240, R * 0.9, 20, false), new THREE.MeshMatcapMaterial({ matcap: slideMatcap(new THREE.Color(other.color).multiplyScalar(0.6).getHex()), fog: false }));
-    grp.add(om);
+  const C = slideCourse(SLIDE_COURSES[key]);
+  grp.add(slideTubeMesh(C.curve, C.L, slideCourseMask(C), new THREE.Color(mine.color).multiplyScalar(0.72).getHex(), isMobile ? 1.6 : 2.2, isMobile ? 26 : 38));
+  C.segs.forEach((sg, k) => {
+    if(sg.glow) slideDecoGlow(grp, C, k, sg.glow);
+    if(sg.deco === 'cables') slideDecoCables(grp, C, k, other.color);
+    if(sg.deco === 'shaft') slideDecoShaft(grp, C, k, other.color);
+    if(sg.deco === 'pink' || sg.deco === 'yellow') slideDecoRoom(grp, C, k, sg.deco);
   });
-  // light at the end
-  const endP = curve.getPointAt(1), endDisc = new THREE.Mesh(new THREE.CircleGeometry(R * 0.98, 32), new THREE.MeshBasicMaterial({ color: new THREE.Color(3, 3, 2.8), toneMapped: false, fog: false }));
-  endDisc.position.copy(endP); endDisc.lookAt(curve.getPointAt(0.98)); grp.add(endDisc);
-  return { grp, curve, O, T: new THREE.Vector3(), U: new THREE.Vector3() };
+  // the end room, turned and placed so the course runs straight into its hole
+  const ER = slideEndRoom(grp, key), E = C.curve.getPointAt(1), Te = C.curve.getTangentAt(1).setY(0).normalize();
+  const th = Math.atan2(Te.x, Te.z), ex = new THREE.Vector3(key === 'vb' ? -3 : 3, 3.2, 0.3).applyAxisAngle(new THREE.Vector3(0, 1, 0), th);
+  ER.room.rotation.y = th; ER.room.position.copy(E).sub(ex); ER.room.updateMatrixWorld(true);
+  return { grp, C, O, room: ER.room, chute: ER.chute, chuteL: ER.chute.getLength(), th };
 }
 function slideWhoosh(){
   try{
     const ac = clickSoundCtx; if(ac.state === 'suspended') ac.resume();
-    const len = ac.sampleRate * 7.5, buf = ac.createBuffer(1, len, ac.sampleRate), d = buf.getChannelData(0);
+    const len = ac.sampleRate * 2, buf = ac.createBuffer(1, len, ac.sampleRate), d = buf.getChannelData(0);
     for(let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
-    const src = ac.createBufferSource(); src.buffer = buf;
-    const bp = ac.createBiquadFilter(); bp.type = 'bandpass'; bp.Q.value = 0.8;
-    const gn = ac.createGain(), t0 = ac.currentTime;
-    bp.frequency.setValueAtTime(220, t0); bp.frequency.exponentialRampToValueAtTime(1400, t0 + 6.5);
-    gn.gain.setValueAtTime(0.0001, t0); gn.gain.exponentialRampToValueAtTime(0.35, t0 + 1.2); gn.gain.setValueAtTime(0.35, t0 + 6); gn.gain.exponentialRampToValueAtTime(0.0001, t0 + 7.3);
-    src.connect(bp); bp.connect(gn); gn.connect(ac.destination); src.start(); src.stop(t0 + 7.5);
-  }catch(e){}
+    const src = ac.createBufferSource(); src.buffer = buf; src.loop = true;
+    const bp = ac.createBiquadFilter(); bp.type = 'bandpass'; bp.Q.value = 0.7; bp.frequency.value = 300;
+    const gn = ac.createGain(); gn.gain.value = 0.0001;
+    src.connect(bp); bp.connect(gn); gn.connect(ac.destination); src.start();
+    return { ac, src, bp, gn };
+  }catch(e){ return null; }
+}
+function slideSound(R, v){ // louder and brighter the faster you go
+  const S = R.snd; if(!S) return; const t = S.ac.currentTime;
+  S.gn.gain.setTargetAtTime(v > 0.2 ? Math.min(0.4, 0.05 + v * 0.03) : 0.0001, t, 0.15);
+  S.bp.frequency.setTargetAtTime(200 + v * 90, t, 0.2);
 }
 function slideStart(key){
   if(slideRide) return;
@@ -4869,32 +5137,112 @@ function slideStart(key){
   const fade = document.createElement('div'); fade.id = 'slideFade';
   fade.style.cssText = 'position:fixed;inset:0;z-index:2147483000;pointer-events:none;background:#000;opacity:0;transition:opacity .35s';
   document.body.appendChild(fade); requestAnimationFrame(() => { fade.style.opacity = '1'; });
-  slideWhoosh();
+  slideRide = { key, starting: true };
   setTimeout(() => {
     // hide every overlay; only the game canvas and the fade stay
-    const keep = canvas; let top = keep; while(top.parentElement && top.parentElement !== document.body) top = top.parentElement;
+    let top = canvas; while(top.parentElement && top.parentElement !== document.body) top = top.parentElement;
     const hidden = [...document.body.children].filter(el => el !== top && el !== fade && el.style.visibility !== 'hidden');
-    hidden.forEach(el => { el.dataset.slideVis = el.style.visibility; el.style.visibility = 'hidden'; });
+    hidden.forEach(el => { el.style.visibility = 'hidden'; });
     const ride = slideBuildRide(key);
-    slideRide = { ...ride, key, url: m.url, t: 0, dur: 7.2, fade, hidden, bg: scene.background, fog: scene.fog, camQ: camera.quaternion.clone(), camP: camera.position.clone() };
+    slideRide = { ...ride, key, url: m.url, fade, hidden, phase: 'tube', s: 0, v: 2, t: 0, roll: 0, yawOff: 0, pitchOff: 0, lookT: 9, yaw: 0, pitch: 0, eye: 0.5, snd: slideWhoosh() };
     scene.background = new THREE.Color(0x000000);
+    if(scene.fog && scene.fog.isFogExp2){ scene.fog.color.setRGB(0, 0, 0); scene.fog.density = 0.045; }
     fade.style.opacity = '0';
   }, 380);
 }
+// looking around while you ride, and in the end room
+const slideClamp = (v, a, b) => Math.max(a, Math.min(b, v));
+document.addEventListener('mousemove', e => {
+  const R = slideRide; if(!R || !R.C) return;
+  if(!document.pointerLockElement && !(e.buttons & 1)) return;
+  const k = 0.0024;
+  if(R.phase === 'tube' || R.phase === 'chute'){ R.yawOff = slideClamp(R.yawOff - e.movementX * k, -1.75, 1.75); R.pitchOff = slideClamp(R.pitchOff - e.movementY * k, -0.6, 1.2); R.lookT = 0; }
+  else { R.yaw -= e.movementX * k; R.pitch = slideClamp(R.pitch - e.movementY * k, -1.35, 1.35); }
+});
+let slideTouch = null;
+window.addEventListener('touchstart', e => { if(slideRide && slideRide.C && (slideRide.phase === 'tube' || slideRide.phase === 'chute')){ const t = e.touches[0]; slideTouch = { x: t.clientX, y: t.clientY }; } }, { passive: true });
+window.addEventListener('touchmove', e => {
+  const R = slideRide; if(!R || !R.C || !slideTouch || !(R.phase === 'tube' || R.phase === 'chute')) return;
+  const t = e.touches[0], dx = t.clientX - slideTouch.x, dy = t.clientY - slideTouch.y; slideTouch = { x: t.clientX, y: t.clientY };
+  R.yawOff = slideClamp(R.yawOff - dx * 0.006, -1.75, 1.75); R.pitchOff = slideClamp(R.pitchOff - dy * 0.006, -0.6, 1.2); R.lookT = 0;
+}, { passive: true });
+window.addEventListener('touchend', () => { slideTouch = null; }, { passive: true });
 // coming back with the browser's back button after a ride: start the lobby fresh
 window.addEventListener('pageshow', e => { if(e.persisted && slideRide) location.reload(); });
+function slideFinish(R){
+  if(R.done) return; R.done = true;
+  R.fade.style.background = '#000'; R.fade.style.transition = 'opacity .45s'; R.fade.style.opacity = '1';
+  if(R.snd) R.snd.gn.gain.setTargetAtTime(0.0001, R.snd.ac.currentTime, 0.1);
+  setTimeout(() => { window.location.href = R.url; }, 480);
+}
+const _sv = new THREE.Vector3(), _sv2 = new THREE.Vector3(), _sT = new THREE.Vector3(), _sU = new THREE.Vector3(), _sV = new THREE.Vector3(), _sD = new THREE.Vector3();
 function slideUpdate(dt){
-  const R = slideRide; if(!R || !R.curve) return;
-  R.t += dt;
-  const x = Math.min(1, R.t / R.dur), u = x < 0.15 ? 0.5 * (x / 0.15) * (x / 0.15) * 0.15 : 0.075 + (x - 0.15) / 0.85 * 0.925; // ease in, then full speed
-  const at = Math.min(0.995, u), c = R.curve;
-  const P = c.getPointAt(at), A = c.getPointAt(Math.min(1, at + 0.012));
-  c.getTangentAt(at, R.T); R.U.set(0, 1, 0).addScaledVector(R.T, -R.T.y).normalize();
-  camera.position.copy(P).add(R.O).addScaledVector(R.U, -0.38);
-  camera.up.copy(R.U); camera.lookAt(A.x + R.O.x, A.y + R.O.y - 0.25, A.z + R.O.z);
-  camera.rotateZ(Math.sin(R.t * 1.7) * 0.12); // a bit of sway
-  if(x > 0.9) R.fade.style.background = '#fff', R.fade.style.transition = 'opacity .5s', R.fade.style.opacity = '1';
-  if(x >= 1 && !R.done){ R.done = true; window.location.href = R.url; }
+  const R = slideRide; if(!R || !R.C) return;
+  R.t += dt; R.lookT += dt;
+  if(R.lookT > 0.6){ const f = Math.exp(-dt * 2.5); R.yawOff *= f; R.pitchOff *= f; }
+  const C = R.C;
+  if(R.phase === 'tube'){
+    const inf = slideInfoAt(C, R.s);
+    R.v += (inf.sg.v - R.v) * Math.min(1, dt * 0.9);
+    R.s += R.v * dt;
+    // fade from the tube's dark into the bright end room
+    const kf = slideClamp(1 - (C.L - R.s) / 28, 0, 1);
+    if(scene.fog && scene.fog.isFogExp2){ scene.fog.density = 0.045 * (1 - kf) + 0.006 * kf; scene.fog.color.setRGB(0.78 * kf, 0.82 * kf, 0.84 * kf); }
+    if(R.s >= C.L){ R.phase = 'chute'; R.cs = 0; }
+    else {
+      const u = R.s / C.L; C.curve.getPointAt(u, _sv); C.curve.getTangentAt(u, _sT);
+      _sU.set(0, 1, 0).addScaledVector(_sT, -_sT.y).normalize(); _sV.crossVectors(_sT, _sU).normalize();
+      const tr = slideClamp(Math.atan(R.v * R.v * inf.curv / 9.8), -1.0, 1.0); // ride up the outside of each bend
+      R.roll += (tr - R.roll) * Math.min(1, dt * 3);
+      _sD.copy(_sU).multiplyScalar(-Math.cos(R.roll)).addScaledVector(_sV, -Math.sin(R.roll));
+      camera.position.copy(_sv).add(R.O).addScaledVector(_sD, SLIDE_R - 0.42);
+      C.curve.getPointAt(Math.min(1, (R.s + 5) / C.L), _sv2); _sv2.add(R.O).addScaledVector(_sD, SLIDE_R * 0.45);
+      camera.up.copy(_sD).negate(); camera.lookAt(_sv2);
+      camera.rotateY(R.yawOff); camera.rotateX(R.pitchOff);
+    }
+  }
+  if(R.phase === 'chute'){
+    const u0 = Math.min(1, R.cs / R.chuteL); R.chute.getTangentAt(u0, _sT);
+    R.v = slideClamp(R.v + (-_sT.y * 9.8 - 2.5) * dt, 3, 7); R.cs += R.v * dt;
+    if(R.cs >= R.chuteL){
+      R.phase = 'floor'; R.p = R.chute.getPointAt(1).clone(); R.p.y = 0;
+      R.dir = R.chute.getTangentAt(1).clone().setY(0).normalize(); R.yaw = Math.atan2(R.dir.x, R.dir.z) + R.yawOff; R.pitch = R.pitchOff * 0.5; R.eye = 0.55;
+    } else {
+      const u = R.cs / R.chuteL; R.room.localToWorld(R.chute.getPointAt(u, _sv)); _sv.y += 0.5;
+      R.room.localToWorld(R.chute.getPointAt(Math.min(1, u + 2.5 / R.chuteL), _sv2)); _sv2.y += 0.3;
+      camera.position.copy(_sv); camera.up.set(0, 1, 0); camera.lookAt(_sv2); camera.rotateY(R.yawOff); camera.rotateX(R.pitchOff);
+    }
+  }
+  if(R.phase === 'floor'){
+    R.v = Math.max(0, R.v - 9 * dt); R.p.addScaledVector(R.dir, R.v * dt); R.p.z = Math.min(R.p.z, 11.4);
+    if(R.v <= 0.05){ R.phase = 'stand'; R.st = 0; }
+  }
+  if(R.phase === 'stand'){
+    R.st += dt; const q = Math.min(1, R.st / 0.9); R.eye = 0.55 + 1.15 * q * q * (3 - 2 * q);
+    if(q >= 1){ R.phase = 'walk'; ['joystick-left', 'joystick-right'].forEach(id => { const el = document.getElementById(id); if(el) el.style.visibility = ''; }); }
+  }
+  if(R.phase === 'walk' && !R.done){
+    if(isMobile){ R.yaw -= joyR.dx * dt * 2.2; R.pitch = slideClamp(R.pitch - joyR.dy * dt * 1.6, -1.35, 1.35); }
+    const kd = c => keys.has(c);
+    let f = (kd('KeyW') || kd('ArrowUp') ? 1 : 0) - (kd('KeyS') || kd('ArrowDown') ? 1 : 0), r = (kd('KeyD') || kd('ArrowRight') ? 1 : 0) - (kd('KeyA') || kd('ArrowLeft') ? 1 : 0);
+    if(isMobile){ f -= joyL.dz; r += joyL.dx; }
+    const sp = (kd('ShiftLeft') || kd('ShiftRight') ? 5.5 : 3.2) * dt, sy = Math.sin(R.yaw), cy = Math.cos(R.yaw);
+    R.p.x += (sy * f - cy * r) * sp; R.p.z += (cy * f + sy * r) * sp;
+    const inDoor = Math.abs(R.p.z - 6) < 0.85, inGap = Math.abs(R.p.x) < 0.9;
+    R.p.x = slideClamp(R.p.x, inDoor ? -10 : -8.6, 8.6); R.p.z = slideClamp(R.p.z, 0.6, inGap ? 30 : 11.6);
+    [-3, 3].forEach(cx => { if(Math.abs(R.p.x - cx) < 1.0 && R.p.z < 8.6) R.p.x = cx + (R.p.x >= cx ? 1.0 : -1.0); });
+    if(R.p.x < -8.8 && inDoor) slideFinish(R);                          // into the dark doorway
+    else if(R.p.z > 12.05 && inGap){ R.phase = 'fall'; R.vy = 0; R.fdir = new THREE.Vector3(sy, 0, cy); } // off the edge
+  }
+  if(R.phase === 'fall'){
+    R.vy -= 9.8 * dt; R.p.y += R.vy * dt; R.p.addScaledVector(R.fdir, 1.5 * dt);
+    if(R.p.y < -1.3) slideFinish(R);
+  }
+  if(R.phase === 'floor' || R.phase === 'stand' || R.phase === 'walk' || R.phase === 'fall'){
+    camera.position.set(R.p.x, R.p.y + R.eye, R.p.z); R.room.localToWorld(camera.position);
+    camera.up.set(0, 1, 0); camera.rotation.set(R.pitch, R.th + Math.PI + R.yaw, 0, 'YXZ');
+  }
+  slideSound(R, R.phase === 'tube' || R.phase === 'chute' || R.phase === 'floor' ? R.v : 0);
 }
 
 // ── THE INTRO DRAWINGS ── LOOK / OUT round the teal slide, BROKEN, and the bed with zzz over the green one
@@ -7756,6 +8104,7 @@ glbUrlReady.then(chosenUrl => {
 const keys = new Set();
 document.addEventListener('keydown', e => {
   keys.add(e.code);
+  if(slideRide) return; // riding a slide / in the end room: the game's keys are off
   if(e.code==='Escape') popupEl.style.display='none';
   if(e.code==='Backquote'){ showCoords=!showCoords; coordsEl.style.display=showCoords?'block':'none'; }
   if(e.code==='KeyL'){ warpToLevel(100); return; }
