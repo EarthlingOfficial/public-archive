@@ -47,6 +47,7 @@ canvas{position:fixed;inset:0;width:100%;height:100%;z-index:0}
 #gfxGate button:hover{background:rgba(200,184,106,.25);border-color:var(--gold)}
 #gfxGate button small{display:block;font-size:9px;letter-spacing:2px;margin-top:6px;color:#8a7a48}
 #gfxGate #gMax{border-color:rgba(255,120,60,.6);color:#ffb070;background:rgba(255,120,60,.1)}
+#gfxGate #gUltra{border-color:rgba(200,90,255,.65);color:#e0a8ff;background:rgba(170,70,255,.12)}
 #evFlash,#evWhite{position:absolute;inset:0;z-index:2;pointer-events:none;background:#fff;opacity:0}
 #evFlash{background:#e8efff;mix-blend-mode:screen}
 #evUnder{position:absolute;inset:0;z-index:2;pointer-events:none;display:none}
@@ -137,7 +138,7 @@ canvas{position:fixed;inset:0;width:100%;height:100%;z-index:0}
 @keyframes rb{0%,100%{opacity:.2}50%{opacity:.75}}
 #radio.tuning #rfreq{animation:rstaticA .07s infinite}
 @keyframes rstaticA{0%{opacity:1}50%{opacity:0.25}100%{opacity:1}}
-#toast{position:fixed;top:62px;left:50%;transform:translateX(-50%) translateY(-14px);z-index:30;pointer-events:none;opacity:0;transition:all .35s;color:var(--gold);font-size:9px;letter-spacing:4px;padding:5px 14px;border:1px solid rgba(200,184,106,.18);background:rgba(0,0,0,.85)}
+#toast{position:fixed;top:62px;left:50%;transform:translateX(-50%) translateY(-14px);z-index:85;pointer-events:none;opacity:0;transition:all .35s;color:var(--gold);font-size:9px;letter-spacing:4px;padding:5px 14px;border:1px solid rgba(200,184,106,.18);background:rgba(0,0,0,.85)}
 #toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
 #void{position:fixed;inset:0;z-index:200;background:#000;display:none;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:40px}
 #voidmsg{color:rgba(200,184,106,0.5);font-size:clamp(13px,2.5vw,20px);letter-spacing:6px;font-family:Georgia,serif;font-style:italic;line-height:1.8;max-width:480px;white-space:pre-line}
@@ -525,7 +526,7 @@ function ensureRenderer(){
   if(renderer3)return;
   canvas3=document.getElementById('tiles3dCanvas');
   renderer3=new THREE3.WebGLRenderer({canvas:canvas3,antialias:true,logarithmicDepthBuffer:true});
-  renderer3.setPixelRatio(Math.min(devicePixelRatio,2));
+  renderer3.setPixelRatio(Math.min(devicePixelRatio,window.GFX_ULTRA?3:2));
   if(window.GFX==='max'){renderer3.toneMapping=THREE3.NeutralToneMapping;renderer3.toneMappingExposure=1;}
   renderer3.setSize(innerWidth,innerHeight);
   cssRenderer3=new CSS3DRenderer();
@@ -6408,6 +6409,12 @@ window.Tiles3D={
       if(tiles.lruCache&&!coarse){tiles.lruCache.minSize=6000;tiles.lruCache.maxSize=9000;if('maxBytesSize' in tiles.lruCache){tiles.lruCache.minBytesSize=0.5*2**30;tiles.lruCache.maxBytesSize=0.8*2**30;}}
       const aniso=renderer3.capabilities.getMaxAnisotropy();
       tiles.addEventListener('load-model',e=>{e.scene.traverse(o=>{if(o.material){const ms=Array.isArray(o.material)?o.material:[o.material];ms.forEach(m=>{if(m.map){m.map.anisotropy=aniso;m.map.needsUpdate=true;}});}});});
+      if(window.GFX_ULTRA&&!coarse){ // ULTRA: twice the detail, ~3x the tiles kept loaded (sweep around without reloads), more downloads at once
+        tiles.errorTarget=4;
+        if(tiles.lruCache){tiles.lruCache.minSize=18000;tiles.lruCache.maxSize=27000;if('maxBytesSize' in tiles.lruCache){tiles.lruCache.minBytesSize=1.5*2**30;tiles.lruCache.maxBytesSize=2.4*2**30;}}
+        if(tiles.downloadQueue&&'maxJobs' in tiles.downloadQueue)tiles.downloadQueue.maxJobs=Math.max(tiles.downloadQueue.maxJobs,40);
+        if(tiles.parseQueue&&'maxJobs' in tiles.parseQueue)tiles.parseQueue.maxJobs=Math.max(tiles.parseQueue.maxJobs,10);
+      }
     }
     // Require two consecutive stable ground readings (within 2m of each
     // other) before locking the spawn in, so a low-detail placeholder tile
@@ -6603,7 +6610,7 @@ window.Tiles3D={
 <div id="gfxGate">
   <div class="gt">GRAPHICS</div>
   <div class="gs">CHOOSE FOR THIS VISIT<br>MAX IS HEAVIER — BEST ON A GOOD GPU</div>
-  <div class="gb"><button id="gNorm">NORMAL<small>SMOOTHER · LIGHTER</small></button><button id="gMax">MAX (HD)<small>SHARPEST · MOST BEAUTIFUL</small></button></div>
+  <div class="gb"><button id="gNorm">NORMAL<small>SMOOTHER · LIGHTER</small></button><button id="gMax">MAX (HD)<small>SHARPEST · MOST BEAUTIFUL</small></button><button id="gUltra">ULTRA<small>EVERYTHING PEAK · FOR POWERFUL PCS</small></button></div>
 </div>
 <div id="connect">
   <video id="connectBgVideo" muted loop playsinline autoplay preload="auto"></video>
@@ -7145,8 +7152,9 @@ $('wen').addEventListener('click',()=>{
   setTimeout(()=>$('warning').style.display='none',800);
   // graphics gate: asked every load, nothing remembered
   const gg=$('gfxGate');gg.style.display='flex';
-  const go=mode=>{window.GFX=mode;gg.style.display='none';init();};
-  $('gNorm').onclick=()=>go('normal');$('gMax').onclick=()=>go('max');
+  const go=mode=>{window.GFX_ULTRA=mode==='ultra';window.GFX=mode==='ultra'?'max':mode;gg.style.display='none';init();}; // ULTRA = everything MAX has, pushed further
+  $('gNorm').onclick=()=>go('normal');$('gMax').onclick=()=>go('max');$('gUltra').onclick=()=>go('ultra');
+  if(isMobile||matchMedia('(pointer:coarse)').matches)$('gUltra').style.display='none'; // computers only
   // This click is a real user gesture, so unmuting here (unlike the initial
   // page-load autoplay, which browsers force muted with no exceptions) is
   // enough to make audio actually play.
@@ -7165,7 +7173,7 @@ function init(){
   clock=new THREE.Clock();
   const GMAX=window.GFX==='max';
   renderer=new THREE.WebGLRenderer({canvas:$('c'),antialias:GMAX||!isMobile,powerPreference:'high-performance'});
-  renderer.setPixelRatio(GMAX?Math.min(devicePixelRatio,2):(isMobile?Math.min(devicePixelRatio,1.5):Math.min(devicePixelRatio,2)));
+  renderer.setPixelRatio(GMAX?Math.min(devicePixelRatio,window.GFX_ULTRA?3:2):(isMobile?Math.min(devicePixelRatio,1.5):Math.min(devicePixelRatio,2)));
   renderer.setSize(innerWidth,innerHeight);renderer.setClearColor(0x080a0e,1);
   renderer.shadowMap.enabled=!isMobile;renderer.shadowMap.type=THREE.PCFSoftShadowMap;
   renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1.0;
@@ -7177,7 +7185,7 @@ function init(){
   const ambLight=new THREE.AmbientLight(0x223344,isMobile?1.8:1.2);scene.add(ambLight);
   const staticSun=new THREE.DirectionalLight(0xffeedd,isMobile?1.0:1.6);
   staticSun.position.set(50,90,40);
-  if(!isMobile){staticSun.castShadow=true;staticSun.shadow.mapSize.set(1024,1024);staticSun.shadow.camera.far=200;}
+  if(!isMobile){staticSun.castShadow=true;staticSun.shadow.mapSize.set(window.GFX_ULTRA?4096:1024,window.GFX_ULTRA?4096:1024);staticSun.shadow.camera.far=200;}
   scene.add(staticSun);
   const c1=new THREE.PointLight(0xff4400,0.5,200);c1.position.set(0,25,0);scene.add(c1);
   const c2=new THREE.DirectionalLight(0x4466aa,0.4);c2.position.set(-40,30,-60);scene.add(c2);
