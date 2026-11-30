@@ -140,6 +140,28 @@ canvas{position:fixed;inset:0;width:100%;height:100%;z-index:0}
 @keyframes rstaticA{0%{opacity:1}50%{opacity:0.25}100%{opacity:1}}
 #toast{position:fixed;top:62px;left:50%;transform:translateX(-50%) translateY(-14px);z-index:85;pointer-events:none;opacity:0;transition:all .35s;color:var(--gold);font-size:9px;letter-spacing:4px;padding:5px 14px;border:1px solid rgba(200,184,106,.18);background:rgba(0,0,0,.85)}
 #toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+/* on-screen cards: gold hint (left), red message (right), danger (top middle) */
+.gcard{position:fixed;z-index:86;pointer-events:none;box-sizing:border-box;padding:12px 16px 14px;color:#e9e4d2;opacity:0;transition:opacity .35s,transform .35s;
+ -webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);clip-path:polygon(0 0,calc(100% - 16px) 0,100% 16px,100% 100%,0 100%)}
+.gcard:before{content:'';position:absolute;inset:0;clip-path:polygon(0 0,calc(100% - 16px) 0,100% 16px,100% 100%,0 100%);pointer-events:none}
+.gcard .t1{font:700 10px 'Courier New',monospace;letter-spacing:4px;display:flex;align-items:center;gap:8px;margin-bottom:7px}
+.gcard .t1 b{width:7px;height:7px;border-radius:50%;flex:none}
+.gcard .t1:empty{display:none}
+.gcard .t2{font:600 15px/1.4 'Segoe UI',Inter,Arial,sans-serif}
+.gcard .gk{display:inline-flex;align-items:center;justify-content:center;min-width:22px;height:22px;padding:0 6px;border-radius:4px;font:700 12px Arial;margin:0 3px;vertical-align:middle}
+.gcard-hint{left:24px;top:150px;width:min(330px,72vw);transform:translateX(-14px);background:linear-gradient(135deg,rgba(14,16,18,.58),rgba(14,16,18,.28));border-left:2px solid #c8b86a}
+.gcard-hint:before{border:1px solid rgba(200,184,106,.5)}.gcard-hint .t1{color:#c8b86a}.gcard-hint .t1 b{background:#c8b86a;box-shadow:0 0 8px #c8b86a}
+.gcard-hint .gk{color:#c8b86a;border:1px solid #c8b86a}
+.gcard-red{right:24px;top:110px;width:min(380px,72vw);transform:translateX(14px);background:linear-gradient(135deg,rgba(40,6,8,.64),rgba(30,4,6,.32));border-left:2px solid #ff3b30}
+.gcard-red:before{border:1px solid rgba(255,59,48,.45)}.gcard-red .t1{color:#ff5a50}.gcard-red .t1 b{background:#ff3b30;box-shadow:0 0 8px #ff3b30}
+.gcard-red .t2{color:#ffe3e0;font-weight:500}
+.gcard-danger{left:50%;top:40px;width:min(440px,86vw);text-align:center;transform:translate(-50%,-10px);background:linear-gradient(135deg,rgba(150,10,10,.72),rgba(90,0,0,.52));border-left:2px solid #ff3b30;box-shadow:0 0 30px rgba(255,40,30,.6)}
+.gcard-danger:before{border:1px solid rgba(255,120,110,.8)}.gcard-danger .t1{color:#ffd0cc;justify-content:center}.gcard-danger .t1 b{background:#fff;box-shadow:0 0 10px #ff3b30}
+.gcard-danger .t2{font:800 24px/1.25 'Segoe UI',Inter,Arial,sans-serif;letter-spacing:2px;color:#fff}
+.gcard.show{opacity:1;transform:none}.gcard-danger.show{transform:translate(-50%,0)}
+/* REALITY MODE (\ key): only the world and the Google credit. Keys, Tab and debug still work. */
+body.reality > *:not(#c):not(#css3d-layer):not(#mapFull):not([data-keep]):not(script):not(style){visibility:hidden!important}
+body.reality #mapFull > *:not(canvas):not([data-keep]){visibility:hidden!important}
 #void{position:fixed;inset:0;z-index:200;background:#000;display:none;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:40px}
 #voidmsg{color:rgba(200,184,106,0.5);font-size:clamp(13px,2.5vw,20px);letter-spacing:6px;font-family:Georgia,serif;font-style:italic;line-height:1.8;max-width:480px;white-space:pre-line}
 #voidsub{color:rgba(200,184,106,0.16);font-size:8px;letter-spacing:4px;margin-top:18px}
@@ -621,7 +643,7 @@ let skySphere3=null,skyMatA=null,skyMatB=null,nightOverlay=null,skyT=0,skyTintHu
 let hemi3=null,sun3=null,hyperActive=false,hyperTier=0,hyperMul=1,nearAlt=1e12,hyperK=0,swayRoll=0,speedNow=0,prevOK=false,aglT=0;
 const Q3=new THREE3.Quaternion(),relevelFrom=new THREE3.Quaternion(),_qc=new THREE3.Quaternion();
 const _f3=new THREE3.Vector3(),_r3=new THREE3.Vector3(),_vv=new THREE3.Vector3(),fVel=new THREE3.Vector3(),_tg=new THREE3.Vector3();
-let wasFree=false,relevelT=0,levelOutT=0,syncPitch=null,dLookX=0,dLookY=0,redK=0,nightFx=0;
+let wasFree=false,relevelT=0,levelOutT=0,syncPitch=null,dLookX=0,dLookY=0,redK=0,nightFx=0,nightPost=null; // nightPost: how much night blur/colour (null = follow nightFx)
 const STAR_MAX=0.6,HYPER_RAMP_S=3.5,HYPER_STOP_S=2.0;
 let postRT=null,postScene=null,postCam=null,postMat=null,postOK=true;
 
@@ -835,6 +857,49 @@ function initSky3(){
   }catch(e){console.error('[sky3] initSky3 failed:',e);}
 }
 function sstep(a,b,x){const t=Math.max(0,Math.min(1,(x-a)/(b-a)));return t*t*(3-2*t);}
+// ── THE DAY CLOCK ──
+const DAY={t:0.36,len:1440,fast:false,sunEl:0.5,moonUp:0,phase:0,sun:new THREE3.Vector3(),moon:new THREE3.Vector3(),swapDone:false};
+const _fcNight=new THREE3.Color(0.004,0.006,0.012),_dAx=new THREE3.Vector3(),_dE=new THREE3.Vector3(),_dN=new THREE3.Vector3(),_dS=new THREE3.Vector3(),_dM=new THREE3.Vector3();
+function dayTick(dt){
+  // east and north worked out right here, from your own 'up' and the earth's axis
+  const up=gUp,ax=_dAx.set(0,0,1).transformDirection(tiles.group.matrixWorld),E=_dE.crossVectors(ax,up),N=_dN;
+  if(E.lengthSq()<1e-8)E.set(1,0,0);E.normalize();N.crossVectors(up,E).normalize();
+  if(ss.posOK&&ss.thS!==undefined){
+    // THE REAL SKY: the real Sun and Moon from the solar system. The sky angle (ss.thS) turns once a day on the ground,
+    // so they rise in the east and set in the west; DAY.t (local time) is worked out from it.
+    const P=camera3.position;
+    DAY.sun.copy(SS_BY.sun.c).sub(P).normalize();DAY.moon.copy(SS_BY.moon.c).sub(P).normalize();
+    _dS.copy(SS_BY.sun.c).sub(SS_BY.moon.c).normalize();_dM.copy(_C).sub(SS_BY.moon.c).normalize();
+    DAY.phase=0.5*(1+_dS.dot(_dM));                                // how much of the Moon is lit: 0 new, 1 full
+  } else {
+    // before the solar system is ready: the old simple path (so the light is right from the first frame)
+    DAY.t=(DAY.t+dt/(DAY.fast?DAY.len/16:DAY.len))%1;
+    const h=(DAY.t-0.5)*Math.PI*2,T=Math.max(-1.2,Math.min(1.2,(telem.lat||0)*Math.PI/180));
+    DAY.sun.copy(E).multiplyScalar(-Math.sin(h)).addScaledVector(up,Math.cos(h)*Math.cos(T)).addScaledVector(N,-Math.cos(h)*Math.sin(T)).normalize();
+    DAY.moon.copy(DAY.sun).negate();DAY.phase=0;
+  }
+  DAY.sunEl=DAY.sun.dot(gUp);DAY.moonUp=sstep(-0.02,0.18,DAY.moon.dot(gUp))*(0.12+0.88*DAY.phase); // moonlight: only when it's up, and as bright as its phase
+  // near the ground the light comes from the real Sun (or the real Moon at night); high up it blends back to the fixed space sun
+  const k=sstep(20000,120000,nearAlt);
+  _t2.copy(DAY.sunEl>-0.05?DAY.sun:DAY.moon);if(_t2.dot(gUp)<0.08)_t2.addScaledVector(gUp,0.08-_t2.dot(gUp)).normalize();
+  sunVec.copy(_t2).lerp(SUN_DIR,k).normalize();
+}
+// the sky angle: turns once every DAY.len on the ground, eases off from 20 to 120 km up and stops in space
+const _skyE=[0,0,0],TAU=Math.PI*2;
+function skyAngle(dt,T){
+  ssHelio('earth',T,_skyE);_skyE[0]=-_skyE[0];_skyE[1]=-_skyE[1];_skyE[2]=-_skyE[2];ssEclToEq(_skyE);
+  const ra=Math.atan2(_skyE[1],_skyE[0]),lon=(telem.lon||0)*SS_D2R;
+  let dl=lon-(ss.lonPrev===undefined?lon:ss.lonPrev);dl=((dl+Math.PI)%TAU+TAU)%TAU-Math.PI;
+  if(ss.thS===undefined||(Math.abs(dl)>5*SS_D2R&&!onB))ss.thS=ra+(DAY.t-0.5)*TAU-lon;  // first frame, or a jump to a new place: keep the same time of day
+  else{const g=onB?0:1-sstep(20000,120000,geo.alt);ss.thS+=dt*g*TAU/(DAY.fast?DAY.len/16:DAY.len);}
+  ss.lonPrev=lon;ss.thS=((ss.thS%TAU)+TAU)%TAU;
+  DAY.t=(((ss.thS+lon-ra)/TAU+0.5)%1+1)%1;
+  return ss.thS;
+}
+function daySkySwap(deep){ // a new day sky slips in at the darkest point of the night (computers only: loading a 4k sky stutters phones)
+  if(deep>0.9&&!DAY.swapDone&&!coarse&&SKY_DAY.length>1&&skyMatA){DAY.swapDone=true;skyDayI=(skyDayI+1)%SKY_DAY.length;skyLoad(SKY_DAY[skyDayI],skyMatA,true);}
+  if(deep<0.2)DAY.swapDone=false;
+}
 function placeLights(){
   if(hemi3)hemi3.position.copy(gUp); // "sky" side of the hemisphere light follows local up
   if(sun3){
@@ -864,7 +929,7 @@ function updateSky3(dt,alt){
     if(skyMatB)skyMatB.opacity=0;
     if(skyMatC)skyMatC.opacity=0.85*skyVisibility;
     if(starsPts)starsPts.material.opacity=STAR_MAX;
-    nightFx=1;
+    nightFx=1;nightPost=null;
     if(scene3.fog){scene3.fog.color.setRGB(0.01,0.012,0.02);if(rk)scene3.fog.color.lerp(RED_FOG,rk*0.6);}
     hemiI=1.2*AMAZON_LIGHT;sunI=1.6*AMAZON_LIGHT;
   } else if(onB){
@@ -874,7 +939,7 @@ function updateSky3(dt,alt){
     if(skyMatB){skyMatB.opacity=bTwi*skyVisibility*0.9;skyMatB.color.setRGB(pal.sun[0]*0.8+0.2,pal.sun[1]*0.8+0.2,pal.sun[2]*0.8+0.2);}
     skyTint.setRGB(pal.day[0]*(1-0.5*dk)+fl,pal.day[1]*(1-0.5*dk)+fl,pal.day[2]*(1-0.5*dk)+fl);
     if(starsPts)starsPts.material.opacity=Math.max(1-skyVisibility,(1-bDay)*0.9*(1-0.8*dk))*STAR_MAX;
-    nightFx=1-bDay;
+    nightFx=1-bDay;nightPost=null;
     if(scene3.fog){
       scene3.fog.color.setRGB(0.012,0.014,0.024);
       _fc.setRGB(0.5+pal.day[0]*0.15,0.6+pal.day[1]*0.1,0.7+pal.day[2]*0.1).multiplyScalar(0.35+0.4*bDay);
@@ -890,34 +955,26 @@ function updateSky3(dt,alt){
     sunTint.setRGB(1-bTwi*(1-pal.sun[0]),1-bTwi*(1-pal.sun[1]),1-bTwi*(1-pal.sun[2]));
     if(renderer3)renderer3.toneMappingExposure=1-(1-bDay)*0.35;
   } else {
-    const P=SKY_PHASE_SEC,cyc=P*6;
-    const t=skyT%cyc;
-    const stage=Math.floor(t/P);
-    const f=(t-stage*P)/P;
-    let aOp=0,bOp=0,night=0;
-    switch(stage){
-      case 0: aOp=1;bOp=0;night=0;break;
-      case 1: aOp=1-f;bOp=0;night=f;break;
-      case 2: aOp=0;bOp=f;night=1-f;break;
-      case 3: aOp=0;bOp=1;night=0;break;
-      case 4: aOp=0;bOp=1-f;night=f;break;
-      default: aOp=f;bOp=0;night=1-f;break;
-    }
-    // the red sky holds the day sky up (freezes the cycle's darkness) so it always reads
+    // ── A REAL DAY: the sun rises in the east, crosses the sky and sets in the west; the moon follows it round.
+    //    Sky, light and darkness all come from where the sun actually is. A full day takes DAY.len seconds.
+    dayTick(dt);
+    const e=DAY.sunEl,m=DAY.moonUp;
+    let aOp=sstep(-0.02,0.22,e);                                  // the day sky
+    let bOp=sstep(-0.2,0.0,e)*(1-aOp);                            // the dusk / dawn sky, low sun
+    let night=1-sstep(-0.2,0.0,e);                                // 0 in daylight, 1 once the glow has gone
     aOp=aOp+(1-aOp)*rk;bOp*=1-rk;night*=1-rk;
-    nightFx=night;
-    if(stage!==skyLastStage){ // swap in the next sky while that dome is fully hidden
-      // (the skies are picked at random once per visit and kept: re-unpacking a 4k HDR every cycle froze cheaper laptops)
-      skyLastStage=stage;
-    }
+    const deep=night*(1-0.6*m);                                   // no moon up = as dark as it gets
+    nightFx=night;nightPost=sstep(0.82,0.97,deep); // blur and colour shift only around the darkest minute
     if(skyMatA)skyMatA.opacity=aOp*skyVisibility;
     if(skyMatB){skyMatB.opacity=bOp*skyVisibility;if(skyMatB.map)skyMatB.color.setRGB(1,1,1);}
-    if(skyMatC)skyMatC.opacity=Math.max(0,1-aOp-bOp)*0.85*skyVisibility;
-    if(starsPts)starsPts.material.opacity=Math.max(1-skyVisibility,night*0.9)*STAR_MAX;
-    if(scene3.fog){scene3.fog.color.set(0x14202d);if(rk)scene3.fog.color.lerp(RED_FOG,rk);}
-    const dark=1-night*0.92;
-    hemiI=1.2*dark;sunI=1.6*dark;
-    if(renderer3)renderer3.toneMappingExposure=1-night*0.4;
+    if(skyMatC)skyMatC.opacity=Math.max(0,1-aOp-bOp)*0.85*skyVisibility*(1-0.75*deep*(1-m));
+    if(starsPts)starsPts.material.opacity=Math.max(1-skyVisibility,night*0.95)*STAR_MAX;
+    if(scene3.fog){scene3.fog.color.set(0x14202d).lerp(_fcNight,night*0.9);if(rk)scene3.fog.color.lerp(RED_FOG,rk);}
+    const day=sstep(-0.05,0.2,e);
+    hemiI=1.2*(0.12+0.88*day)+0.25*m*night;sunI=1.6*day;
+    hemiTint.setRGB(1-0.35*night*m,1-0.25*night*m,1);              // moonlight is cool and blue
+    if(renderer3)renderer3.toneMappingExposure=1-Math.pow(deep,1.2)*0.8-night*m*0.48*(1-deep*0.6); // pitch black for a moment, then moonlit
+    daySkySwap(deep);
   }
   if(skyMatA){const base=skyMatA.map?1:0.4;skyMatA.color.setRGB(base*skyTint.r,base*skyTint.g*(1-0.9*rk),base*skyTint.b*(1-0.95*rk));}
   if(hemi3){hemi3.intensity=hemiI*pulse;hemi3.color.setRGB(hemiTint.r,hemiTint.g*(1-0.55*rk),hemiTint.b*(1-0.8*rk));}
@@ -1099,6 +1156,7 @@ function makeParts(){
   p.userData.q=q;
   return p;
 }
+let pbDayAng=0;const _pbAx=new THREE3.Vector3(),_pbQ=new THREE3.Quaternion();
 function orbitPos(out){ // where Mirror Earth is on its orbit around the first Earth
   const th=orbT*PB_W;
   return out.copy(_C).addScaledVector(orbU,PB_DIST*Math.cos(th)).addScaledVector(orbV,PB_DIST*Math.sin(th));
@@ -1135,7 +1193,7 @@ function createTwin(){
   }catch(err){console.warn('[twin] could not start, using the generated planet instead',err);tilesB=null;twinWrap=null;bAlign.identity();}
 }
 function ensurePlanetB(){
-  orbT=0;orbitPos(_nBc);Bc.copy(_nBc);
+  orbT=0;pbDayAng=0;orbitPos(_nBc);Bc.copy(_nBc);
   bGroup=new THREE3.Group();bGroup.position.copy(Bc);bGroup.visible=false;scene3.add(bGroup);
   bGlobe=buildGlobe();bGlobe.material.fog=false;bGroup.add(bGlobe);
   bClouds=buildClouds();bGroup.add(bClouds);
@@ -1278,6 +1336,10 @@ function planetUpdate(dt){
   const P=camera3.position;
   // it orbits the first Earth; if you're standing on it you ride along
   orbT+=dt*PB_ORBIT_SPEEDUP;orbitPos(_nBc);
+  { const gnd=onB?0:(1-sstep(20000,120000,geo.alt)); // on the ground the sky turns with the day, so Earth 2 rises and sets too
+    pbDayAng+=dt*gnd*Math.PI*2/(DAY.fast?DAY.len/16:DAY.len);
+    _pbAx.set(0,0,1).transformDirection(tiles.group.matrixWorld);
+    _nBc.sub(_C).applyQuaternion(_pbQ.setFromAxisAngle(_pbAx,-pbDayAng)).add(_C); }
   if(onB){_dP.copy(_nBc).sub(Bc);P.add(_dP);prevPos.add(_dP);}
   Bc.copy(_nBc);
   bSpinAng+=PB_SPIN*dt;
@@ -1372,13 +1434,13 @@ function ensurePost(){
 }
 function renderScene(dt){
   if(GFX_MAX()&&ensureMax()){renderMax(dt);return;}
-  const want=(!coarse&&(skyMode==='night'||nightFx>0.02||fxGrain>0.01))||evWave>0.002;
+  const nPost=nightPost!==null?nightPost:nightFx;const want=(!coarse&&(skyMode==='night'||nPost>0.02||fxGrain>0.01))||evWave>0.002;
   if(want&&ensurePost()){
     const pr=renderer3.getPixelRatio();
     const w=Math.floor(innerWidth*pr),h=Math.floor(innerHeight*pr);
     if(postRT.width!==w||postRT.height!==h)postRT.setSize(w,h);
     postMat.uniforms.uT.value+=dt;
-    postMat.uniforms.uNight.value=skyMode==='night'?1:nightFx;
+    postMat.uniforms.uNight.value=skyMode==='night'?1:nPost;
     postMat.uniforms.uGrain.value=fxGrain;
     postMat.uniforms.uWave.value=evWave;
     renderer3.setRenderTarget(postRT);
@@ -2002,7 +2064,7 @@ function renderMax(dt){
   bl.tD.value=mx.d.texture;bl.uDir.value.set(1/mx.c.width,0);mxPass(mx.blur,mx.c);
   const c=mx.comp.uniforms;
   c.tD.value=mx.main.texture;c.tDepth.value=mx.main.depthTexture;c.tB1.value=mx.a.texture;c.tB2.value=mx.c.texture;
-  c.uTex.value.set(1/w,1/h);c.uT.value+=dt;c.uNight.value=skyMode==='night'?1:nightFx;c.uGrain.value=fxGrain;c.uWave.value=evWave;
+  c.uTex.value.set(1/w,1/h);c.uT.value+=dt;c.uNight.value=skyMode==='night'?1:(nightPost!==null?nightPost:nightFx);c.uGrain.value=fxGrain;c.uWave.value=evWave;
   c.uBloom.value=coarse?0.4:0.55;
   mxPass(mx.comp,null);
 }
@@ -3111,7 +3173,7 @@ function ssUpdate(dt){
   ssBuild();
   SS_BODIES.forEach(b=>{b.grp.visible=true;});
   ss.mw.copy(_Minv).invert();
-  const jd=ssJD(),T=(jd-2451545)/36525;ss.T=T;ss.th=ssGMST(jd);
+  const jd=ssJD(),T=(jd-2451545)/36525;ss.T=T;ss.th=skyAngle(dt,T); // the sky turns with the game's day (see skyAngle)
   const E=ssHelio('earth',T,[0,0,0]);
   const P=camera3.position,fovR=camera3.fov*SS_D2R,H=renderer3.domElement.clientHeight||innerHeight;
   // ecliptic north in world (for the Moon's orientation)
@@ -3147,7 +3209,7 @@ function ssUpdate(dt){
     const px=Math.asin(Math.min(1,b.R/d))*2/fovR*H;
     const meshOn=px>1.2;
     let vis=1;
-    if(b.emis)vis=1-ss.skyVis;                       // the real Sun only shows above the atmosphere (the sky picture has its own)
+    if(b.emis)vis=nearEarth?Math.max(1-ss.skyVis,sstep(-0.03,0.01,_ssV2.copy(b.c).sub(P).normalize().dot(gUp))):1; // the real Sun, seen from the ground too (gone once it's below the horizon)
     else if(b.id!=='moon')vis=starVis;               // planets from the ground: only once it's dark
     b.mesh.visible=meshOn&&vis>0.01;if(b.ring)b.ring.visible=b.mesh.visible||(b.rings&&Math.asin(Math.min(1,b.rings[1]/d))*2/fovR*H>1.2&&vis>0.01);
     b.mat.uniforms.op.value=b.id==='moon'?1-0.42*dayK:vis; // the Moon is up day and night, washed out against a day sky
@@ -3166,7 +3228,9 @@ function ssUpdate(dt){
   const sb=SS_BY.sun,sk=ssPull(sb.dist)/sb.dist;
   ss.sunGlow.position.copy(sb.grp.position);
   ss.sunGlow.scale.setScalar(Math.max(sb.R*sk*9,ssPull(sb.dist)*0.035));
-  ss.sunGlow.material.opacity=(1-ss.skyVis)*0.95;ss.sunGlow.visible=ss.sunGlow.material.opacity>0.01;
+  { const el=nearEarth?_ssV2.copy(sb.c).sub(P).normalize().dot(gUp):1,gl=sstep(-0.03,0.01,el)*ss.skyVis,lo=1-sstep(0.0,0.3,el); // from the ground: a glow round the real Sun, orange as it sets
+    ss.sunGlow.material.opacity=Math.max((1-ss.skyVis)*0.95,gl*0.9);ss.sunGlow.material.color.setRGB(1,1-0.25*lo*gl,1-0.55*lo*gl); }
+  ss.sunGlow.visible=ss.sunGlow.material.opacity>0.01;
   ss.near=near;ss.nearAlt=nearAlt;
   // Milky Way
   if(ss.milky){
@@ -3175,6 +3239,7 @@ function ssUpdate(dt){
     _ssA[0]=0;_ssA[1]=1;_ssA[2]=0;ssEqToEcef(_ssA,ss.th);_ssV2.set(_ssA[0],_ssA[1],_ssA[2]).transformDirection(ss.mw);
     _ssA[0]=0;_ssA[1]=0;_ssA[2]=1;ssEqToEcef(_ssA,ss.th);_ssV3.set(_ssA[0],_ssA[1],_ssA[2]).transformDirection(ss.mw);
     _ssM.makeBasis(_ssV,_ssV2,_ssV3);ss.milky.quaternion.setFromRotationMatrix(_ssM);
+    if(starsPts&&skySphere3)starsPts.quaternion.copy(skySphere3.quaternion).invert().multiply(ss.milky.quaternion); // the stars turn with the sky too
     const mo=starVis*0.85;ss.milkyMat.opacity=mo;ss.milky.visible=mo>0.01;
     if(mo>0.01&&!ss.milkyMat.map&&!ss.milkyLoading){ss.milkyLoading=true;ssTex('8k_stars_milky_way.jpg',t=>{ss.milkyMat.map=t;ss.milkyMat.needsUpdate=true;});}
   }
@@ -4656,7 +4721,7 @@ function alBuild(){
   AL.dark=document.createElement('div');AL.dark.style.cssText='position:absolute;inset:0;opacity:0;background:radial-gradient(ellipse at center,rgba(40,120,170,0.25) 0%,rgba(10,20,40,0.85) 45%,#000 75%);';
   AL.blood=document.createElement('canvas');AL.blood.style.cssText='position:absolute;inset:0;width:100%;height:100%;';
   AL.txt=document.createElement('div');AL.txt.style.cssText='position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;color:#c9e9ff;font-family:monospace;opacity:0;transition:opacity .8s;padding:0 8%;text-shadow:0 0 6px #000,0 2px 10px #000,0 0 22px #000;';
-  AL.ovl.appendChild(AL.dark);AL.ovl.appendChild(AL.blood);AL.ovl.appendChild(AL.txt);(AL.ovl.style.zIndex='9000',document.body.appendChild(AL.ovl));
+  AL.ovl.appendChild(AL.dark);AL.ovl.appendChild(AL.blood);AL.ovl.appendChild(AL.txt);(AL.ovl.style.zIndex='9000',AL.ovl.dataset.keep='1',document.body.appendChild(AL.ovl));
 }
 const _alA=new THREE3.Vector3(),_alB=new THREE3.Vector3(),_alC=new THREE3.Vector3(),_alQ=new THREE3.Quaternion(),_alUp=new THREE3.Vector3(0,1,0);
 function alAttach(c,out){ // where a strand hangs from on the squeezing bell, in the creature's own frame
@@ -4865,7 +4930,7 @@ function sjUpdate(dt){
   if(!SJ.built){if(!act)return;sjBuild();}
   const me=sjMe(_sjM);
   for(const m of SJ.list){
-    const hi=m.kind==='hunt'?SJ.list.indexOf(m)-2:-1,allowed=hi<0||(hi<leafHunters()&&!mapWatching()&&!AP.on&&!huntersOff);
+    const hi=m.kind==='hunt'?SJ.list.indexOf(m)-2:-1,allowed=hi<0||(hi<leafHunters()&&!mapWatching()&&!AP.on&&!huntersOff&&!window.rwHold);
     if(m.state==='chase'&&(mapWatching()||AP.on||huntersOff))m.state='gone'; // a video started, autopilot is driving, or hunters are off: anything chasing you gives up on the spot
     if(m.state==='off'){if(act&&!SJ.catch&&allowed){m.wait-=dt;if(m.wait<=0)sjSpawn(m,me);}continue;}
     m.t+=dt;
@@ -4880,7 +4945,7 @@ function sjUpdate(dt){
     if(m.state==='drift'){
       m.g.position.addScaledVector(m.v,dt*(0.5+0.9*pu));
       m.g.position.addScaledVector(gUp,(m.hgt-hh)*Math.min(1,dt*0.6));
-      if(m.kind==='hunt'&&act&&allowed&&!SJ.catch&&d<(crouch&&!car.on?15:SJ_HEAR)){m.state='chase';m.spd=5;sjSay(car.on?SJ_HEAR_CAR_SAY:SJ_HEAR_SAY);toastEv(car.on?'A JELLYFISH HEARD YOU — DRIVE!':'A JELLYFISH HEARD YOU — RUN!');}
+      if(m.kind==='hunt'&&act&&allowed&&!SJ.catch&&d<(crouch&&!car.on?15:SJ_HEAR)){m.state='chase';m.spd=5;try{window.dispatchEvent(new CustomEvent('tiles3d-say',{detail:{t:alPick(car.on?SJ_HEAR_CAR_SAY:SJ_HEAR_SAY),urgent:true}}));}catch(e){}toastEv(car.on?'A JELLYFISH HEARD YOU — DRIVE!':'A JELLYFISH HEARD YOU — RUN!');}
       else if(d>230)m.state='gone';
     } else if(m.state==='chase'){
       m.spd=Math.min(SJ_SPD,m.spd+9*dt);
@@ -4905,7 +4970,7 @@ function sjOvl(){
   const blood=document.createElement('canvas');blood.style.cssText='position:absolute;inset:0;width:100%;height:100%;';
   const dark=document.createElement('div');dark.style.cssText='position:absolute;inset:0;opacity:0;background:#000;';
   const txt=document.createElement('div');txt.style.cssText='position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;color:#ffd6e2;font-family:monospace;opacity:0;transition:opacity .8s;padding:0 8%;text-shadow:0 0 6px #000,0 2px 10px #000,0 0 22px #000;';
-  o.appendChild(tint);o.appendChild(blood);o.appendChild(dark);o.appendChild(txt);document.body.appendChild(o);
+  o.appendChild(tint);o.appendChild(blood);o.appendChild(dark);o.appendChild(txt);o.dataset.keep='1';document.body.appendChild(o);
   Object.assign(SJ,{ovl:o,tint,blood,dark,txt});
 }
 function sjSplat(n){
@@ -5094,7 +5159,7 @@ function toggleHunters(){huntersOff=!huntersOff;if(huntersOff){if(SJ.list)for(co
   if(GA.on){if(GA.phase==='arrive')GA.phase='leave';else if(GA.phase==='wrap'||GA.phase==='hold')GA.phase='release';GA.t=0;} // the giant lets go and leaves
   sh.ltn=null;} // no lightning this flight
   return huntersOff;}
-function bxOk(){return !huntersOff&&ready&&!onB&&sh.state!=='on'&&!sh.crash&&!car.grab&&!SJ.catch&&AL.state==='none'&&!(L.on)&&!(BOOM.on)&&SJ.near;}
+function bxOk(){return !huntersOff&&!window.rwHold&&ready&&!onB&&sh.state!=='on'&&!sh.crash&&!car.grab&&!SJ.catch&&AL.state==='none'&&!(L.on)&&!(BOOM.on)&&SJ.near;}
 function bxSummon(force){
   if(BX.on||BX.catch||!ready||onB||sh.state==='on')return false;
   if(!BX.obj){bxLoad(ok=>{if(ok)bxSummon(force);});return true;}
@@ -5237,9 +5302,148 @@ function leafUpdate(dt){
   const km=apDist(LEAF.o.la,LEAF.o.lo,telem.lat,telem.lon)/1000,want=Math.max(0,5-Math.floor(km/4));
   if(LEAF.n===0)LEAF.hideT+=dt;
   if(want!==LEAF.n){const back=want>LEAF.n;LEAF.n=want;LEAF.hideT=0;leafDraw();if(back&&want===5)LEAF.guar=true;
-    try{alSay(alPick(back?LEAF_BACK_SAY:LEAF_SAY[LEAF.n]));}catch(e){}
+    try{if(!back&&LEAF.n===0)window.dispatchEvent(new CustomEvent('tiles3d-leaves-clear'));else alSay(alPick(back?LEAF_BACK_SAY:LEAF_SAY[LEAF.n]));}catch(e){}
     if(LEAF.n===0&&BX.on&&!BX.catch)bxGone(null);}
 }
+// ── BEACHES ── our own sea laid over the real one at hand-picked beaches: wave sets rolling in, white water,
+//    run-up on the real sand (the scan's own sand hides the water where it's higher, so the shoreline draws itself),
+//    and glowing plankton at night. It measures the real sea height and shoreline itself when you get close.
+const BEACHES=[{name:'Cabbage Beach',lat:25.0846,lon:-77.3069}];
+const BCH={b:null,state:'off',grid:null,i:0,O:new THREE3.Vector3(),U:new THREE3.Vector3(),E:new THREE3.Vector3(),N:new THREE3.Vector3(),mesh:null,mat:null,tex:null,t:0,cLat:0,cLon:0};
+const BCH_G=coarse?60:96, BCH_SPAN=coarse?820:1040;   // scan grid: cells across, metres across
+function bchNear(){
+  if(onB||!ready)return null;
+  for(const b of BEACHES){const d=apDist(b.lat,b.lon,telem.lat,telem.lon);if(d<2600&&nearAlt<1500)return b;}
+  return null;
+}
+function bchFrameAt(lat,lon){ // a flat local frame on the sea surface: origin, up, east, north
+  const M=tiles.group.matrixWorld,la=lat*Math.PI/180,lo=lon*Math.PI/180,sl=Math.sin(la),cl=Math.cos(la),so=Math.sin(lo),co=Math.cos(lo);
+  shEcef(lat,lon,0,BCH.O).applyMatrix4(M);
+  BCH.U.set(cl*co,cl*so,sl).transformDirection(M);BCH.N.set(-sl*co,-sl*so,cl).transformDirection(M);BCH.E.set(-so,co,0).transformDirection(M);
+}
+function bchDispose(){
+  if(BCH.mesh){scene3.remove(BCH.mesh);BCH.mesh.geometry.dispose();BCH.mat.dispose();BCH.tex&&BCH.tex.dispose();}
+  BCH.mesh=null;BCH.mat=null;BCH.tex=null;BCH.state='off';BCH.b=null;BCH.grid=null;
+}
+const _bo=new THREE3.Vector3(),_bd=new THREE3.Vector3();
+function bchScanStep(n){ // raycast the real ground on a grid, a few rays per frame
+  const g=BCH.grid,G=BCH_G,cell=BCH_SPAN/(G-1),R=6371000;
+  for(let k=0;k<n&&BCH.i<G*G;k++,BCH.i++){
+    const ix=BCH.i%G,iz=Math.floor(BCH.i/G),x=-BCH_SPAN/2+ix*cell,z=-BCH_SPAN/2+iz*cell;
+    _bo.copy(BCH.O).addScaledVector(BCH.E,x).addScaledVector(BCH.N,z).addScaledVector(BCH.U,300);_bd.copy(BCH.U).negate();
+    _ray.set(_bo,_bd);_ray.far=600;
+    const h=_ray.intersectObject(tiles.group,true);
+    g.h[BCH.i]=h.length?(_t1.copy(h[0].point).sub(BCH.O).dot(BCH.U)+(x*x+z*z)/(2*R)):NaN; // height above our flat frame, curvature taken out
+  }
+  return BCH.i>=G*G;
+}
+function bchBuild(){
+  const G=BCH_G,g=BCH.grid,cell=BCH_SPAN/(G-1),hs=[...g.h].filter(v=>isFinite(v)).sort((a,b)=>a-b);
+  if(hs.length<G*G*0.5)return false;
+  // sea level: the lowest height that lots of the grid sits on (the flat sea)
+  let sea=hs[0],need=Math.max(20,hs.length*0.08);
+  for(let i=0;i<hs.length;i++){let c=0;for(let j=i;j<hs.length&&hs[j]<=hs[i]+0.6;j++)c++;if(c>=need){sea=hs[i]+0.3;break;}}
+  const water=new Uint8Array(G*G);let nw=0;
+  for(let i=0;i<G*G;i++){if(isFinite(g.h[i])&&g.h[i]<sea+0.95){water[i]=1;nw++;}} // harbours and bays can sit a little higher than the open ocean in the scan
+  if(nw<G*G*0.12||nw>G*G*0.97)return false; // no real shoreline here
+  // distance to the shoreline (metres): + out to sea, - inland
+  const INF=1e9,dW=new Float32Array(G*G).fill(INF),dL=new Float32Array(G*G).fill(INF);
+  for(let i=0;i<G*G;i++){if(water[i])dL[i]=0;else dW[i]=0;}
+  const pass=(D)=>{const d1=cell,d2=cell*1.4142;
+    for(let z=0;z<G;z++)for(let x=0;x<G;x++){const i=z*G+x;let v=D[i];
+      if(x>0)v=Math.min(v,D[i-1]+d1);if(z>0){v=Math.min(v,D[i-G]+d1);if(x>0)v=Math.min(v,D[i-G-1]+d2);if(x<G-1)v=Math.min(v,D[i-G+1]+d2);}D[i]=v;}
+    for(let z=G-1;z>=0;z--)for(let x=G-1;x>=0;x--){const i=z*G+x;let v=D[i];
+      if(x<G-1)v=Math.min(v,D[i+1]+d1);if(z<G-1){v=Math.min(v,D[i+G]+d1);if(x<G-1)v=Math.min(v,D[i+G+1]+d2);if(x>0)v=Math.min(v,D[i+G-1]+d2);}D[i]=v;}};
+  pass(dW);pass(dL);
+  // how high the run-up may reach: below the top of the sand step behind the waterline
+  const steps=[];
+  for(let i=0;i<G*G;i++)if(!water[i]&&dW[i]<=cell*1.5&&isFinite(g.h[i]))steps.push(g.h[i]-sea);
+  steps.sort((a,b)=>a-b);const step=steps.length?steps[Math.floor(steps.length*0.3)]:0.8;
+  const runUp=Math.max(0.15,Math.min(0.75,step*0.6));
+  const data=new Uint8Array(G*G*4);
+  for(let i=0;i<G*G;i++){
+    const sd=water[i]?Math.min(255,dW[i]/250*255):0, ld=water[i]?0:Math.min(255,dL[i]/40*255);
+    data[i*4]=sd;data[i*4+1]=ld;data[i*4+2]=water[i]*255;data[i*4+3]=255;
+  }
+  const tex=new THREE3.DataTexture(data,G,G,THREE3.RGBAFormat);tex.magFilter=tex.minFilter=THREE3.LinearFilter;tex.needsUpdate=true;
+  // the water: a big sheet, fine near the middle and coarser further out
+  const SEG=coarse?110:200,HALF=BCH_SPAN*0.52,pos=[],idx=[];
+  const map=u=>Math.sign(u)*Math.pow(Math.abs(u),1.9)*HALF;
+  for(let j=0;j<=SEG;j++)for(let i=0;i<=SEG;i++)pos.push(map(i/SEG*2-1),0,map(j/SEG*2-1));
+  for(let j=0;j<SEG;j++)for(let i=0;i<SEG;i++){const a=j*(SEG+1)+i,b=a+SEG+1;idx.push(a,b,a+1,b,b+1,a+1);}
+  const geo=new THREE3.BufferGeometry();geo.setAttribute('position',new THREE3.Float32BufferAttribute(pos,3));geo.setIndex(idx);
+  const mat=new THREE3.ShaderMaterial({transparent:true,depthWrite:false,fog:false,
+    uniforms:{uT:{value:0},uField:{value:tex},uSpan:{value:BCH_SPAN},uRun:{value:runUp},uNight:{value:0},uGlow:{value:1},uIn:{value:0},uSky:{value:new THREE3.Color(0xcfe3ee)},uCam:{value:new THREE3.Vector3()},uSun:{value:new THREE3.Vector3(0,1,0)},uLow:{value:coarse?1:0}},
+    vertexShader:'#include <common>\n#include <logdepthbuf_pars_vertex>\n'+BCH_SHARED+`varying vec3 vL;varying vec3 vW;varying float vCrest;
+      void main(){vec3 p=position;vec4 F=field(p.xz);float sd=F.x*250.;float isW=F.z;
+        float sh=1.-smoothstep(0.,40.,sd);                                   // close to the shore
+        float shoal=mix(1.,1.7,smoothstep(160.,40.,sd))*(1.-smoothstep(12.,2.,sd)*0.8);
+        float ph=0.165*sd+0.95*uT+sin(p.x*0.013+p.z*0.009)*0.7;             // crests run parallel to the shore, rolling in
+        float w=sin(ph)*0.42*shoal*setAmp(p.xz)+(fbm(p.xz*0.12+uT*0.07)-0.5)*0.22+sin(0.42*sd+1.7*uT+p.x*0.05)*0.08;
+        p.y+=w*(0.35+0.65*isW)+uRun*swash(p.xz)*sh+0.45*isW*smoothstep(3.,25.,sd); // offshore it sits a little higher so the real sea never shows through the troughs
+        vCrest=clamp(w*1.6,0.,1.);
+        p.y-=(p.x*p.x+p.z*p.z)/(2.*6371000.);                                 // follow the earth's curve
+        vL=p;vec4 wp=modelMatrix*vec4(p,1.);vW=wp.xyz;gl_Position=projectionMatrix*viewMatrix*wp;
+        #include <logdepthbuf_vertex>
+      }`,
+    fragmentShader:'#include <common>\n#include <logdepthbuf_pars_fragment>\n'+BCH_SHARED+`uniform vec3 uSky,uCam,uSun;varying vec3 vL;varying vec3 vW;varying float vCrest;
+      void main(){
+        #include <logdepthbuf_fragment>
+vec4 F=field(vL.xz);float sd=F.x*250.;
+        vec3 N=normalize(cross(dFdx(vW),dFdy(vW)));vec3 V=normalize(uCam-vW);if(dot(N,V)<0.)N=-N;
+        float fr=pow(1.-max(dot(N,V),0.),4.)*0.8+0.04;
+        vec3 shallow=vec3(0.30,0.85,0.80),mid=vec3(0.05,0.55,0.62),deep=vec3(0.02,0.24,0.42);
+        vec3 c=mix(shallow,mix(mid,deep,smoothstep(80.,260.,sd)),smoothstep(6.,70.,sd));
+        vec3 H=normalize(normalize(uSun)+V);float spec=pow(max(dot(N,H),0.),380.)*1.5*(1.-uNight);
+        c=mix(c,uSky*(1.-uNight*0.85),fr)+vec3(1.,0.93,0.78)*spec;
+        float n=fbm(vL.xz*vec2(0.5,1.6)+vec2(0.,uT*0.5)),n2=fbm(vL.xz*2.6+uT*0.3);
+        float surf=smoothstep(45.,30.,sd)*smoothstep(1.,6.,sd);
+        float ph=0.165*sd+0.95*uT+sin(vL.x*0.013+vL.z*0.009)*0.7+(n-0.5)*1.2;
+        float crest=pow(max(0.,sin(ph)),18.);
+        float m=mod(-ph+1.57,6.2831);float wash=smoothstep(0.,1.4,m)*smoothstep(4.2,1.2,m);
+        float edge=smoothstep(7.,1.,sd)*(0.55+0.6*n2);
+        float lace=smoothstep(0.55,0.62,n2)*smoothstep(14.,3.,sd)*0.8;
+        float foam=clamp(surf*(crest*1.3+wash*smoothstep(0.42,0.7,n)*0.9)*setAmp(vL.xz)+edge+lace+vCrest*0.15*smoothstep(260.,60.,sd),0.,1.);
+        vec3 foamC=mix(vec3(0.96,0.98,1.),vec3(0.15,0.85,1.)*1.7*uGlow,uNight);
+        c=mix(c*(1.-uNight*0.88),foamC,foam*0.92)+foamC*foam*0.5*uNight;    // at night the breaking water glows blue
+        float a=mix(0.55,0.9,smoothstep(8.,90.,sd));a=max(a,foam*0.95);
+        float r=max(abs(vL.x),abs(vL.z))/(uSpan*0.5);a*=(1.-smoothstep(0.8,0.99,r))*uIn;   // soft edge: melts into the real sea, no line
+        float dist=length(vW-uCam);c=mix(c,uSky*(1.-uNight*0.85),smoothstep(300.,1200.,dist)*0.8);
+        gl_FragColor=vec4(c,a);}`});
+  mat.extensions={derivatives:true};
+  const mesh=new THREE3.Mesh(geo,mat);mesh.frustumCulled=false;mesh.renderOrder=2;
+  const lift=BCH.O.clone().addScaledVector(BCH.U,sea);
+  mesh.matrixAutoUpdate=false;mesh.matrix.makeBasis(BCH.E,BCH.U,BCH.N.clone().negate()).setPosition(lift);mesh.matrixWorldNeedsUpdate=true;
+  // field() reads the grid in east/north metres; the mesh's local z points south, so flip it in the lookup
+  scene3.add(mesh);BCH.mesh=mesh;BCH.mat=mat;BCH.tex=tex;BCH.sea=sea;BCH.runUp=runUp;
+  return true;
+}
+const BCH_SHARED=`uniform float uT,uSpan,uRun,uNight,uLow,uGlow,uIn;uniform sampler2D uField;
+float hh(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
+float vn(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(hh(i),hh(i+vec2(1,0)),f.x),mix(hh(i+vec2(0,1)),hh(i+vec2(1,1)),f.x),f.y);}
+float fbm(vec2 p){float s=0.,a=.5;for(int i=0;i<5;i++){if(uLow>0.5&&i>2)break;s+=a*vn(p);p*=2.03;a*=.5;}return s;}
+vec4 field(vec2 xz){vec2 uv=vec2(xz.x,-xz.y)/uSpan+0.5;if(uv.x<0.||uv.y<0.||uv.x>1.||uv.y>1.)return vec4(1.,0.,1.,1.);return texture2D(uField,uv);}  // outside the scan: open sea
+float setAmp(vec2 xz){return 0.55+0.45*sin(uT*0.42+xz.x*0.004+sin(uT*0.13)*2.);}   // big sets and small sets
+float swash(vec2 xz){float ph=uT*0.95+xz.x*0.012+sin(xz.y*0.01)*0.6;return (pow(max(0.,sin(ph)),3.)*0.85+0.08)*setAmp(xz);}`;
+function beachTick(dt){
+  const b=bchNear();
+  if(!b){if(BCH.state!=='off')bchDispose();return;}
+  if(BCH.b!==b){bchDispose();BCH.b=b;BCH.state='scan';BCH.i=0;BCH.cLat=telem.lat;BCH.cLon=telem.lon;
+    bchFrameAt(telem.lat,telem.lon);BCH.grid={h:new Float32Array(BCH_G*BCH_G)};}
+  if(BCH.state==='scan'){if(bchScanStep(coarse?36:80)){BCH.state=bchBuild()?'on':'none';console.info('[beach]',BCH.state,'sea',BCH.sea,'run-up',BCH.runUp);}return;}
+  if(BCH.state==='none'){ // no shoreline under the scan: try again once you've moved on a bit
+    if(apDist(BCH.cLat,BCH.cLon,telem.lat,telem.lon)>120){BCH.b=null;}return;}
+  if(BCH.state==='on'){
+    // walked well away from where we measured: measure again around you
+    if(apDist(BCH.cLat,BCH.cLon,telem.lat,telem.lon)>BCH_SPAN*0.3){bchDispose();return;}
+    const u=BCH.mat.uniforms;BCH.t+=dt;u.uT.value=BCH.t;u.uIn.value=Math.min(1,u.uIn.value+dt/2.5); // fades in
+    u.uNight.value=Math.min(1,Math.max(0,nightFx||0));
+    u.uCam.value.copy(camera3.position);u.uGlow.value=renderer3?1/Math.max(0.25,renderer3.toneMappingExposure):1;
+    _t1.copy(SUN_DIR);u.uSun.value.set(_t1.dot(BCH.E),Math.max(0.15,_t1.dot(BCH.U)),-_t1.dot(BCH.N)).normalize();
+    if(scene3.fog&&scene3.fog.color)u.uSky.value.copy(scene3.fog.color);
+  }
+}
+
 // ── CROUCH (X, on foot): slower and lower. Jellies only hear you up close, the Boxhead only charges up close.
 let crouch=false,crouchK=0;
 function crouchOk(){return !car.on&&sh.state!=='on'&&!flyMode3&&!onB;}
@@ -6275,7 +6479,7 @@ function loop(){
   ssUpdate(dt);
   alUpdate(dt);
   sjUpdate(dt);
-  leafUpdate(dt);crouchTick(dt);try{geoBBUpdate(dt);}catch(e){}
+  leafUpdate(dt);crouchTick(dt);try{beachTick(dt);}catch(e){console.warn('[beach]',e);}try{geoBBUpdate(dt);}catch(e){}
   bxUpdate(dt);
   if(sh.state==='waiting'&&sh.obj&&sh.obj.parent&&sh.model)shAnimate(dt);
   evSkyPost(dt);
@@ -6364,7 +6568,7 @@ function updateDoorPreview(localX,localZ){
 
 window.Tiles3D={
   enter(opts){
-    ensureRenderer();clearTiles();clearBillboardVideo();geoBBClear();carReset();leafReset();crouch=false;crouchK=0;
+    ensureRenderer();clearTiles();clearBillboardVideo();geoBBClear();carReset();leafReset();try{bchDispose();}catch(e){}crouch=false;crouchK=0;
     running=true;ready=false;lastT=performance.now();
     look={h:0,p:0};move={f:0,b:0,l:0,r:0,run:false};
     setSuperSpeed(false); // never carry super speed in from a previous session
@@ -6493,6 +6697,7 @@ window.Tiles3D={
     if(camera3){camera3.fov=65;camera3.updateProjectionMatrix();}
   },
   setLook(h,p){look.h=h;look.p=p;},
+  toggleTimelapse(){DAY.fast=!DAY.fast;return DAY.fast;},
   // BUG FIX: this used to do move=m, which threw away move.run every single
   // frame (setMoveInput is called continuously from the main loop) — Shift
   // never actually stuck. Merge instead so run/fly state survives.
@@ -6652,30 +6857,30 @@ window.Tiles3D={
 
 <div id="mapFull">
   <canvas id="tiles3dCanvas"></canvas>
-  <div id="fxBlur"></div>
-  <div id="ssBlur"></div>
-  <div id="ssColor"></div>
-  <div id="dtBlur"></div>
-  <div id="dtTint"></div>
-  <div id="tilesDarken"></div>
-  <div id="tilesGrain"></div>
-  <div id="fxVig"></div>
-  <div id="evUnder"></div>
-  <div id="evFlash"></div>
-  <div id="evWhite"></div>
+  <div id="fxBlur" data-keep="1"></div>
+  <div id="ssBlur" data-keep="1"></div>
+  <div id="ssColor" data-keep="1"></div>
+  <div id="dtBlur" data-keep="1"></div>
+  <div id="dtTint" data-keep="1"></div>
+  <div id="tilesDarken" data-keep="1"></div>
+  <div id="tilesGrain" data-keep="1"></div>
+  <div id="fxVig" data-keep="1"></div>
+  <div id="evUnder" data-keep="1"></div>
+  <div id="evFlash" data-keep="1"></div>
+  <div id="evWhite" data-keep="1"></div>
   <div id="tilesLoading">LOADING TERRAIN…</div>
   <div id="tvHint">[ V ] PLAY TV</div>
   <div id="tvTap"><div id="tvTapBtn">▶ TAP TO WATCH</div></div>
   <div id="mapMsg"></div>
 </div>
 
-<div id="dbg"></div>
+<div id="dbg" data-keep="1"></div>
 <div id="exitArrow"><svg id="exitArrowSvg" width="84" height="84" viewBox="-42 -42 84 84"><polygon points="0,-34 22,18 0,8 -22,18" fill="#ffd24a" stroke="#000" stroke-width="2" stroke-linejoin="round"/></svg><div id="exitArrowTxt"></div></div>
 <div id="bbunlock"><div class="but">BILLBOARD UNLOCKED</div><div class="bus">CLIMB TO A BILLBOARD — PRESS E</div></div>
 <div id="void"><div id="voidmsg"></div><div id="voidsub">RESPAWNING...</div></div>
 <div id="radio"><div id="rfreq">— —</div><div id="rbars"><span></span><span></span><span></span><span></span><span></span></div></div>
 <div id="toast"></div>
-<div id="strobe"></div>
+<div id="strobe" data-keep="1"></div>
 
 <div id="mob">
   <div id="lj" class="jz"><div class="kn" id="lkn"></div></div>
@@ -7490,14 +7695,14 @@ function buildBillboards(){
     const hasVid=!!(bb.youtubeId||bb.file);
     const bm=new THREE.MeshStandardMaterial({color:0x080808,roughness:0.8,metalness:0.1,emissive:0x000000,emissiveIntensity:0});
     const back=new THREE.Mesh(new THREE.BoxGeometry(BBW,BBH,0.12),bm);back.position.set(0,ELEV+BBH/2,0);grp.add(back);
-    const glowM=new THREE.MeshStandardMaterial({color:0x1a0000,emissive:0xff1a1a,emissiveIntensity:0.9,roughness:0.5,metalness:0.2});
+    const glowM=new THREE.MeshStandardMaterial({color:bb.gold?0x1a1200:0x1a0000,emissive:bb.gold?0xffc23a:0xff1a1a,emissiveIntensity:bb.gold?1.1:0.9,roughness:0.5,metalness:0.2}); // the gold one has a gold rim
     const gTop=new THREE.Mesh(new THREE.BoxGeometry(BBW+0.3,0.08,0.14),glowM);gTop.position.set(0,ELEV+BBH+0.04,0);grp.add(gTop);
     const gBot=new THREE.Mesh(new THREE.BoxGeometry(BBW+0.3,0.08,0.14),glowM);gBot.position.set(0,ELEV-0.04,0);grp.add(gBot);
     const gL=new THREE.Mesh(new THREE.BoxGeometry(0.08,BBH+0.16,0.14),glowM);gL.position.set(-(BBW/2+0.04),ELEV+BBH/2,0);grp.add(gL);
     const gR=new THREE.Mesh(new THREE.BoxGeometry(0.08,BBH+0.16,0.14),glowM);gR.position.set(BBW/2+0.04,ELEV+BBH/2,0);grp.add(gR);
     const spBBLbl=mkSprite(bb.label,{color:bb.gold?'#ffd24a':hasVid?'#aabbdd':'#404040',sz:13});
     spBBLbl.position.set(0,ELEV+BBH+0.5,0.06);grp.add(spBBLbl);
-    const bl=new THREE.PointLight(0xff1a1a,0.15,4);bl.position.set(0,ELEV+BBH/2,0.3);grp.add(bl);
+    const bl=new THREE.PointLight(bb.gold?0xffc23a:0xff1a1a,0.15,4);bl.position.set(0,ELEV+BBH/2,0.3);grp.add(bl);
     const tri=mkTriangleSprite('#ffdd44');
     tri.position.set(0,ELEV+BBH+0.8,0.1);tri.scale.set(1.5,1.5,1);
     tri.userData={baseY:ELEV+BBH+0.8,phase:i*0.5};grp.add(tri);
@@ -7636,12 +7841,12 @@ function toggleMapTV(){
 }
 
 // ── Tab menu: the keys for where you are right now (walking, car or shuttle)
-const KM_CITY='THE CITY\n\nWASD     walk          MOUSE  look\nSPACE    jump\nE        play / stop a billboard, open doors\nF        fly (after you watch 2 videos)\nR        radio on / off\nC        companion voice on / off';
-const KM_WALK='WALKING\n\nWASD     walk          MOUSE  look\nSHIFT    run           SPACE  jump\nF        fly           R      level out\nX        crouch (quieter, slower)\nENTER    travel: type a place\nC        companion voice on / off\n\nCTRL     super speed\nT        super super speed\nO        double turbo (after T)\nP        hyperspeed     (12 km up)\nK        million speed  (2 km up)\nL        mega speed     (2,000 km up)\nM        ultra speed    (20,000 km up)\n\nQ        Vegan Wagon   B  Leaf Blower\nJ        shuttle\nY        nearest race track\nE / ESC  back to the city';
+const KM_CITY='THE CITY\n\nWASD     walk          MOUSE  look\nSPACE    jump\nE        play / stop a billboard, open doors\nF        fly (after you watch 2 videos)\nR        radio on / off\nC        companion voice on / off\n\\        reality mode (clear screen)';
+const KM_WALK='WALKING\n\nWASD     walk          MOUSE  look\nSHIFT    run           SPACE  jump\nF        fly           R      level out\nX        crouch (quieter, slower)\nENTER    travel: type a place\nC        companion voice on / off\n\\        reality mode (clear screen)\n\nCTRL     super speed\nT        super super speed\nO        double turbo (after T)\nP        hyperspeed     (12 km up)\nK        million speed  (2 km up)\nL        mega speed     (2,000 km up)\nM        ultra speed    (20,000 km up)\n\nQ        Vegan Wagon   B  Leaf Blower\nJ        shuttle\nY        nearest race track\nE / ESC  back to the city';
 const KM_CAR='VEGAN WAGON\n\nW / S    drive\nA / D    steer\nSHIFT    turbo\nSPACE    handbrake\nX        camera\nR        radio on / off\nT        next station\nENTER    autopilot: type a place\n         (SHIFT faster, W/S/A/D take over)\nY        nearest race track\nQ        get out';
 const KM_BIKE='THE LEAF BLOWER\n\nW        throttle\nS        brake / reverse\nA / D    steer\nDOWN     lean back (wheelie, backflip)\nUP       lean forward (stoppie, frontflip)\nSHIFT    boost\nSPACE    back brake\nX        camera\nR        radio on / off\nT        next station\nY        nearest motocross track\nB        get off';
 let kmEl=null,kmOn=false,kmTimer=null;
-(function(){try{const m=document.getElementById('mapFull');if(!m)return;const g=document.createElement('div');g.textContent='Google Maps';g.setAttribute('aria-label','Google Maps');g.style.cssText='position:absolute;right:8px;bottom:5px;z-index:60;pointer-events:none;font:10px Arial,sans-serif;color:rgba(255,255,255,.42);text-shadow:0 0 2px rgba(0,0,0,.6)';m.appendChild(g);}catch(_){}})();
+(function(){try{const m=document.getElementById('mapFull');if(!m)return;const g=document.createElement('div');g.id='gmCredit';g.dataset.keep='1';g.textContent='Google Maps';g.setAttribute('aria-label','Google Maps');g.style.cssText='position:absolute;right:8px;bottom:5px;z-index:60;pointer-events:none;font:10px Arial,sans-serif;color:rgba(255,255,255,.42);text-shadow:0 0 2px rgba(0,0,0,.6)';m.appendChild(g);}catch(_){}})();
 function keyMenuText(){
   const T=window.Tiles3D;if(!T)return KM_WALK;
   if(T.isInShuttle&&T.isInShuttle()){const h=T.getShuttleHelp?T.getShuttleHelp():'';return (T.isOnSpacewalk&&T.isOnSpacewalk()?'SPACEWALK':'SHUTTLE')+(h?'\n\n'+h:'');}
@@ -7662,7 +7867,7 @@ function keyMenuDraw(){
 }
 function keyMenuToggle(on){
   kmOn=on===undefined?!kmOn:!!on;
-  if(!kmEl){kmEl=document.createElement('div');kmEl.style.cssText='position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:95;pointer-events:none;color:#e8f6ff;font:13px/1.6 monospace;letter-spacing:1px;white-space:pre-wrap;width:min(620px,90vw);box-sizing:border-box;background:rgba(0,0,0,.78);padding:18px 24px;border:1px solid rgba(95,211,255,.5);border-radius:6px;display:none';kmEl.innerHTML='<div></div><div style="margin-top:16px;height:4.8em;overflow:hidden;font-size:11px;line-height:1.6;opacity:.8"></div>';document.body.appendChild(kmEl);}
+  if(!kmEl){kmEl=document.createElement('div');kmEl.dataset.keep='1';kmEl.style.cssText='position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:95;pointer-events:none;color:#e8f6ff;font:13px/1.6 monospace;letter-spacing:1px;white-space:pre-wrap;width:min(620px,90vw);box-sizing:border-box;background:rgba(0,0,0,.78);padding:18px 24px;border:1px solid rgba(95,211,255,.5);border-radius:6px;display:none';kmEl.innerHTML='<div></div><div style="margin-top:16px;height:4.8em;overflow:hidden;font-size:11px;line-height:1.6;opacity:.8"></div>';document.body.appendChild(kmEl);}
   kmEl.style.display=kmOn?'block':'none';
   clearInterval(kmTimer);kmTimer=null;
   if(kmOn){keyMenuDraw();kmTimer=setInterval(keyMenuDraw,300);}
@@ -7673,6 +7878,7 @@ function setupControls(){
     if(!started)return;
     const k=e.key.toLowerCase();
     if(k==='tab'){e.preventDefault();if(!e.repeat)keyMenuToggle();return;}
+    if((e.code==='Backslash'||e.code==='IntlBackslash'||k==='\\')&&!e.repeat){e.preventDefault();realityToggle();return;} // reality mode
     if(k==='-'&&!e.repeat&&doorState==='map'&&window.Tiles3D&&window.Tiles3D.toggleHunters){e.preventDefault();enemyMsg(window.Tiles3D.toggleHunters()?'ENEMIES OFF':'ENEMIES ON');return;} // filming switch
     if((k==='arrowup'||k==='arrowdown')&&doorState==='map'&&window.Tiles3D&&window.Tiles3D.isOnBike&&window.Tiles3D.isOnBike()){ // on the bike the arrows lean it
       e.preventDefault();window.Tiles3D.setBikeLean(k==='arrowup'?-1:1);return;}
@@ -7804,6 +8010,8 @@ function setupControls(){
       if(k==='7'&&window.Tiles3D.summonGiant){const ok=window.Tiles3D.summonGiant();toast(ok?'DEBUG — THE GIANT IS COMING':'DEBUG — GIANT ALREADY HERE (OR NOT IN EARTH\'S SKY)');}
       if(k==='n'){const nm=window.Tiles3D.getSkyMode()==='night'?'cycle':'night';window.Tiles3D.setSkyMode(nm);toast('SKY: '+nm.toUpperCase());}
       if(k==='9'){window.Tiles3D.warp('up');toast('WARP: 45,000 KM UP');}
+      if(k==='='&&window.Tiles3D.toggleTimelapse)toast(window.Tiles3D.toggleTimelapse()?'DEBUG — TIMELAPSE ON':'DEBUG — TIMELAPSE OFF');
+      if(k==='['||k===']'){const d=k===']'?-1:1;showSpin=showSpin===d?0:d;toast(showSpin?'DEBUG — SLOW SPIN '+(showSpin<0?'RIGHT':'LEFT'):'DEBUG — SPIN OFF');}
       if(/^[1-8]$/.test(k)&&window.Tiles3D.evDebug){const r=window.Tiles3D.evDebug(parseInt(k,10));if(r)toast('DEBUG — '+r);}
       if(k==='g'&&window.Tiles3D.evCycleWeather)toast('DEBUG — '+window.Tiles3D.evCycleWeather());
       if(k==='z'&&window.Tiles3D.summonBoxhead){const ok=window.Tiles3D.summonBoxhead();toast(ok?'DEBUG — THE BOXHEAD IS COMING':'DEBUG — NOT NOW (ALREADY HERE, OR NOT ON THE GROUND)');}
@@ -8444,6 +8652,8 @@ function enterMapFullGo(dobj,d){
     toast('3D TILE ENGINE FAILED — REFRESH PAGE');return;
   }
   mapSessionActive=true;
+  if(typeof hub!=='undefined'){hub.q=hub.q.filter(l=>l.k!=='intro');hub.waitFor=null;hub.waitSeen=false;}
+  window.rwHold=true; // no hunting until the arrival talk is done
   {
     const key=destKeyFor(d);
     mapRegion=(key&&ALT_DESTS[key])||null;mapRegionKey=key;mapDobj=dobj;mapLastD=d;
@@ -8464,8 +8674,8 @@ function enterMapFullGo(dobj,d){
     skyMode:d.skyMode||'cycle',fx:isManhattan?'manhattan':'',wide:!!d.wide,
     frameColor:PORTAL_BLUE,manhattan:isManhattan,fallHeight:d.fallHeight||200,
     tvYoutubeId:d.tvYoutubeId||null,
-    onReady:()=>{if(d._arriveSay&&doorState==='map'){const s=d._arriveSay;setTimeout(()=>{if(doorState!=='map')return;if(storyActive()||storyAudible())toast(s,7000);else compSay({k:'place',t:s});},1500);}
-      if(doorState==='map'){toast('H = ARROW TO EXIT    ` = DEBUG    P = HYPERSPEED (12,000 m+)    L = MEGA (2,000 km+)    M = ULTRA (20,000 km+)    0 = MIRROR EARTH    C = COMPANION VOICE    R = LEVEL OUT    U = RANDOM CITY    Q = CALL THE VEGAN WAGON',5200);startMapMsgs(d.narrative);mapUpdateDistance();startMapTimer();currentGoldPortalIsManhattan=isManhattan;window.Tiles3D.buildGoldPortal(isManhattan,isManhattan?'→ AMAZON':'→ ???');}},
+    onReady:()=>{if(doorState==='map')rwArrive(d);
+      if(doorState==='map'){startMapMsgs(d.narrative);mapUpdateDistance();startMapTimer();currentGoldPortalIsManhattan=isManhattan;window.Tiles3D.buildGoldPortal(isManhattan,isManhattan?'→ AMAZON':'→ ???');}},
     onFail:()=>{if(doorState==='map'){console.error('[Tiles3D] ground never settled for',d.label,'lat',d.lat,'lng',d.lng,'elevM',d.elevM,'— likely a bad elevM estimate, or Map Tiles API/billing if tiles never loaded at all.');toast('3D TILES FAILED TO LOAD — CHECK LOCATION DATA OR MAP TILES API/BILLING');exitMapFull();}}
   });
 }
@@ -8594,6 +8804,7 @@ function startMapTimer(){
 }
 
 function exitMapFull(){
+  try{rwStop();Object.values(CARD_EL).forEach(el=>el.classList.remove('show'));}catch(_){}
   clearInterval(svTimer);svTimer=null;svElapsed=0;
   // Fly was allowed for free inside 3D maps, no billboard unlock needed —
   // don't let that leak into the main hub if it wasn't actually earned there.
@@ -8973,6 +9184,7 @@ function updateMovement(dt){
       camera.rotation.x=Math.max(-1.3,Math.min(1.3,camera.rotation.x-td.r.my*0.055));
     }
     if(window.Tiles3D){
+      if(showSpin){const sd=showSpin*0.0524*Math.min(dt,0.1);rig.rotation.y+=sd;window.Tiles3D.addLookDelta(-sd,0);} // slow showcase spin (walking and flying): a full turn in two minutes, tied to the clock so it never jumps
       {const sy=window.Tiles3D.takeSync();if(sy!==null)camera.rotation.x=sy;}
       window.Tiles3D.setLook(rig.rotation.y,camera.rotation.x);
       window.Tiles3D.setMoveInput({
@@ -9236,13 +9448,107 @@ function radioInit(){
   radioStartCycle();
 }
 
-function enemyMsg(t){ // shows over the map (the normal toast sits under it), then gets out of the shot
+// ── ARRIVING ON EARTH: a quick, spoken rundown the first time (then a short reminder at each new door), with hint cards.
+//    The hunters wait until it's done; the door's story plays after it.
+const rw={active:false,timers:[]};
+function rwFlag(){try{return localStorage.getItem('rw_rundown')==='1';}catch(_){return false;}}
+function rwSetFlag(){try{localStorage.setItem('rw_rundown','1');}catch(_){}}
+function rwStop(){rw.timers.forEach(clearTimeout);rw.timers=[];rw.active=false;window.rwHold=false;}
+function rwArrive(d){
+  rwStop();
+  const first=!rwFlag(),doorStart=(d._hopIdx|0)<=0,steps=[];
+  if(d._arriveSay)steps.push({t:d._arriveSay});
+  if(first){
+    steps.push({t:"Bad news, Earthling. Beings from another planet just landed. They're smarter than us, and they've decided that means we don't count. You need to leave. Now."});
+    steps.push({t:"Run. Hide. Press X to crouch, they can't hear you as well.",card:['HIDE','Press X to crouch — they only hear you up close']});
+    steps.push({t:"Then call the Vegan Wagon. Press Q.",card:['VEGAN WAGON','Press Q to call the Vegan Wagon']});
+    steps.push({t:"Get as far away as you can. When the leaves are gone, you're safe.",card:['ESCAPE','Lose all five leaves — one drops every 4 km']});
+  } else if(doorStart){
+    steps.push({t:"They're back. Run, hide, call the Vegan Wagon.",cards:[['HIDE','Press X to crouch — they only hear you up close'],['VEGAN WAGON','Press Q to call the Vegan Wagon'],['ESCAPE','Lose all five leaves — one drops every 4 km']]});
+  }
+  const talk=first||doorStart;
+  if(!talk){window.rwHold=false;if(steps.length)rw.timers.push(setTimeout(()=>{if(doorState==='map')compSay({k:'place',t:steps[0].t});},1500));return;}
+  rw.active=true;window.rwHold=true;
+  let at=1500;
+  steps.forEach(st=>{
+    rw.timers.push(setTimeout(()=>{
+      if(doorState!=='map'){rwStop();return;}
+      compSay({k:'place',t:st.t},true);
+      if(st.card)showCard('hint',st.card[0],st.card[1],6500,true);
+      if(st.cards)st.cards.forEach((c,i)=>rw.timers.push(setTimeout(()=>showCard('hint',c[0],c[1],3000,true),i*3000)));
+    },at));
+    at+=Math.max(2600,st.t.split(/\s+/).length*400)+500+(st.cards?6000:0);
+  });
+  rw.timers.push(setTimeout(()=>{if(first)rwSetFlag();rw.timers=[];rw.active=false;window.rwHold=false;},at));
+  rw.timers.push(setTimeout(()=>{if(rw.active)rwStop();},at+20000)); // failsafe
+}
+// all five leaves gone: well done, and the key for the next place
+window.addEventListener('tiles3d-leaves-clear',()=>{
+  if(doorState!=='map')return;
+  const n=(mapCurIdx|0)+2,more=mapRegion&&n<=5;
+  const t="Well done, Earthling. You made it out."+(more?" Press "+n+" for the next place.":"");
+  if(more)showCard('hint','NEXT PLACE','Press '+n+' for the next place',7000,true);
+  if(storyActive()||storyAudible())comp.announce=t;else compSay({k:'leaf',t},true);
+});
+function enemyMsg(t){ // a quick card, then it gets out of the shot
+  showCard('hint',cardTitle(String(t).toUpperCase()),t,2200);return;
   let el=$('enemyMsg');if(!el){el=document.createElement('div');el.id='enemyMsg';el.style.cssText='position:fixed;top:62px;left:50%;transform:translateX(-50%);z-index:200;pointer-events:none;color:#ffd24a;font:bold 13px monospace;letter-spacing:4px;padding:7px 16px;background:rgba(0,0,0,.85);border:1px solid rgba(255,210,74,.5);transition:opacity .3s;opacity:0';document.body.appendChild(el);}
   el.textContent=t;el.style.opacity='1';clearTimeout(el._t);el._t=setTimeout(()=>{el.style.opacity='0';},2200);
 }
+// ── ON-SCREEN CARDS (replace the old black box). Three kinds: gold hint (left), red message (right), danger (top middle).
+const CARD_EL={};
+function cardEl(kind){
+  if(CARD_EL[kind])return CARD_EL[kind];
+  const d=document.createElement('div');d.className='gcard gcard-'+kind;d.innerHTML='<div class="t1"></div><div class="t2"></div>';
+  document.body.appendChild(d);CARD_EL[kind]=d;return d;
+}
+function cardEsc(t){return String(t).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));}
+function cardFmt(t){ // SHOUTY CAPS -> "Land first, then press [Q] for the car"
+  let s=cardEsc(String(t).toLowerCase());s=s.charAt(0).toUpperCase()+s.slice(1);
+  [['vegan wagon','Vegan Wagon'],['leaf blower','Leaf Blower'],['mirror earth','Mirror Earth'],[' earth',' Earth'],[' tv',' TV'],['nasa','NASA'],[' j to jump',' <K>J</K> to jump']].forEach(([a,b])=>{s=s.split(a).join(b);});
+  const K=k=>'<span class="gk">'+k.toUpperCase()+'</span>';
+  s=s.replace(/\((\s*[a-z0-9]\s*)\)/g,(m,k)=>K(k.trim()));
+  s=s.replace(/\b(press|then|or|and) ([a-z0-9])\b(?![a-z0-9'])/g,(m,w,k)=>w+' '+K(k));
+  s=s.replace(/(^|— |, )([a-z]) (to|=) /g,(m,a,k,w)=>a+K(k)+' '+w+' ');
+  s=s.replace(/\be on the bay/g,K('e')+' on the bay').replace(/<K>(.)<\/K>/g,(m,k)=>K(k));
+  return s;
+}
+function cardTitle(u){
+  if(/FAILED/.test(u))return 'ERROR';if(/^DEBUG/.test(u))return 'DEBUG';if(/^ENEMIES/.test(u))return 'FILMING';
+  if(/LEAF BLOWER/.test(u))return 'LEAF BLOWER';
+  if(/\bCAR\b|WAGON|ROADS|\(Q\)|PRESS Q/.test(u))return 'VEGAN WAGON';
+  if(/SHUTTLE|PAYLOAD|COCKPIT|\bBAY\b|TAKE OFF|SPACE|PLANET|NAVIGATION|WARP|AIRPORT|MIRROR|PULL UP|150 KM|PRESS J|\(J\)/.test(u))return 'SHUTTLE';
+  if(/SPEED|ALTITUDE|HEIGHT/.test(u))return 'SPEED';
+  if(/DOOR/.test(u))return 'DOOR';if(/BILLBOARD/.test(u))return 'BILLBOARD';if(/RADIO/.test(u))return 'RADIO';
+  return 'HINT';
+}
+function showCard(kind,title,text,ms,raw){
+  const el=cardEl(kind);
+  el.querySelector('.t1').innerHTML=title?'<b></b>'+cardEsc(title):'';
+  el.querySelector('.t2').innerHTML=raw?cardEsc(text):cardFmt(text);
+  el.classList.remove('show');void el.offsetWidth;el.classList.add('show');
+  clearTimeout(el._t);el._t=setTimeout(()=>el.classList.remove('show'),ms||5000);
+}
+// on Earth only the messages that answer a key press (or warn you to run) are shown; the rest stay quiet
+const CARD_KEEP=[/LAND FIRST/,/NO ROADS HERE/,/NO GROUND HERE/,/OUT OF THE CAR FIRST/,/ON ITS (ROOF|SIDE)/,/PRESS Q TO GET OUT/,/TAKE OFF FIRST/,/BACK TO THE COCKPIT FIRST/,
+  /GET BACK IN FIRST/,/PAYLOAD DOORS FIRST/,/NOT WHILE FLYING/,/GET HIGHER FIRST/,/SPEEDS 2.8 OPEN/,/INSTANT WARP OPENS/,/PICK A PLANET/,/NAVIGATION STILL WARMING/,
+  /NO AIRPORTS ON MIRROR/,/NOT FROM MIRROR EARTH/,/SHUTTLE REQUESTED/,/LAND AND GET OUT OF THE SHUTTLE/,/FLY BACK INTO THE BAY/,/CLOSER TO THE OPEN BAY/,/PULL UP/,
+  /UP IN SPACE BEFORE YOU CAN SLEEP/,/TURN HYPERSPEED OFF FIRST/,/PRESS T FIRST/,/NEEDS .*(ALTITUDE|HEIGHT)/,/^DEBUG/,/^ENEMIES (ON|OFF)/];
 function toast(t,dur){
-  const el=$('toast');el.textContent=t;el.classList.add('show');
-  clearTimeout(el._t);el._t=setTimeout(()=>el.classList.remove('show'),dur||3200);
+  t=String(t||'');const u=t.toUpperCase();
+  if(doorState==='map'){
+    if(/JELLYFISH HEARD YOU/.test(u)){showCard('danger','DANGER',t,dur||3500,true);return;}
+    if(/FAILED|\.GLB/.test(u)&&!(typeof dbgOn!=='undefined'&&dbgOn))return; // developer notes: debug mode only
+    if(!CARD_KEEP.some(r=>r.test(u))&&!/FAILED|\.GLB/.test(u))return;
+  }
+  showCard('hint',cardTitle(u),t,dur||4500);
+}
+// REALITY MODE: \ hides everything on screen except the world and the Google credit
+let realityOn=false;
+function realityToggle(){
+  realityOn=!realityOn;document.body.classList.toggle('reality',realityOn);
+  try{const g=document.getElementById('gmCredit');if(g)g.dataset.keep='1';}catch(_){}
+  if(!realityOn)showCard('hint','DISPLAY','Messages and hints are back on — press \\ for reality mode',2600,true);
 }
 function onResize(){
   camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();
@@ -9346,6 +9652,7 @@ function updateDoorParallax(dt){
   }
 }
 
+let showSpin=0;
 let dbgOn=false,hArrowOn=false,lastHyperOn=false,dbgT=0,fpsAvg=60;
 // Amazon test spots for the debug panel (press 1-5 while ` is open, in a map): find where Google's tiles look best.
 const AMZ_CANDIDATES=[
@@ -9434,9 +9741,10 @@ function compPlace(){
 }
 function storyAudible(){return !!(story&&story.el&&!story.el.paused&&!story.el.ended);}
 window.addEventListener('tiles3d-died',()=>{try{if(doorState==='map'){closeFeed();exitMapFull();setTimeout(()=>{if(typeof compSay==='function')compSay({k:'ship',t:["Hahaha, you're back. Next time take the shuttle, snack.", "Welcome back, leftovers. Hahaha!", "Hahaha! You came back. Not one chicken ever has.", "You're back! Hahaha. Up there, you're just takeaway."][Math.floor(Math.random()*4)]});},2500);}}catch(_){}});
-window.addEventListener('tiles3d-say',e=>{try{if(doorState==='map'&&typeof compSay==='function')compSay({k:'ship',t:e.detail});}catch(_){}});
-function compSay(l){
-  if(storyActive()||storyAudible())return; // never talk over her
+window.addEventListener('tiles3d-say',e=>{try{if(doorState==='map'&&typeof compSay==='function'){const d=e.detail;if(d&&typeof d==='object'){if(rw.active)rwStop();compSay({k:'ship',t:d.t},true);}else compSay({k:'ship',t:d});}}catch(_){}}); // urgent ones (RUN) cut straight in
+function compSay(l,force){
+  if(!force&&(storyActive()||storyAudible()))return; // never talk over her (urgent lines duck her instead)
+  if(force&&storyAudible()){try{const se=story.el,v=se.volume;se.volume=Math.min(v,0.25);setTimeout(()=>{se.volume=v;},3500);}catch(_){}}
   const el=compEl();el.querySelector('.tx').textContent=l.t;el.classList.add('show');
   clearTimeout(comp.hide);const ms=Math.max(6500,l.t.length*75);comp.hide=setTimeout(()=>el.classList.remove('show'),ms);
   comp.busy=ms+1200;
@@ -9653,7 +9961,7 @@ function storyFinished(){
 }
 function storyLoop(dt){
   // arrival detection: a chapter place entered (or re-entered after leaving the map) starts its chapter from the start
-  if(doorState==='map'&&mapRegion){
+  if(doorState==='map'&&mapRegion&&!rw.active){
     const key=mapDobj&&(mapRegionKey+'|'+mapCurIdx);
     if(key!==story.lastArr){
       story.lastArr=key;
@@ -9791,7 +10099,7 @@ function hubBuildIntro(){
       {k:'intro',t:'Welcome to the hub, Earthling.'},
       {k:'intro',t:"From here you can watch live streams from all over the world, watch Earthling's music videos and debates, and walk through the doors into the real world. The entire globe is in there."},
       {k:'intro',t:"First, let's watch Earthling's brand new music video, Automated Meat. You won't find it anywhere else. Follow the arrow to the gold billboard, and press E or tap to play it.",bb:10,wait:10},
-      {k:'intro',t:"Now let's watch another one of Earthling's music videos. It's called Exploited. Follow the arrow to the Exploited billboard, and press E or tap to play it.",bb:6,wait:6},
+      {k:'intro',t:"That's Automated Meat. Want another one? Exploited is on the billboard by the arrow. Or walk through door {next} to start your journey.",bb:6,wait:6},
       {k:'intro',t:'Earthling releases all of his new music right here first. Check back for brand new, exclusive content before it ever hits socials.'},
       {k:'intro',t:"After enjoying Earthling's latest releases, enter door {next} to start your journey. Just walk straight through it.",door:'next'}
     ];
@@ -9854,15 +10162,18 @@ function hubTick(dt){
   if(storyActive()||comp.vOpen)return;
   hub.busy-=dt*1000;
   if(hub.busy>0)return;
-  if(hub.waitFor!==null){ // intro waits until the named billboard has been played (or 75 s pass)
+  if(hub.waitFor!==null){ // intro waits until the named billboard has been played all the way (or stopped / walked away from); 75 s if it never starts
     hub.introWaitT-=dt;
     const b=bbObjs.find(o=>o.bbIdx===hub.waitFor);
-    if((b&&b.active)||hub.introWaitT<=0)hub.waitFor=null;else return;
+    if(b&&b.active)hub.waitSeen=true;
+    const far=b&&Math.hypot(b.pos.x-rig.position.x,b.pos.z-rig.position.z)>60;
+    const done=hub.waitSeen?(!b||!b.active||far||hub.introWaitT<=-600):hub.introWaitT<=0;
+    if(done){hub.waitFor=null;hub.waitSeen=false;hub.busy=1500;}else return;
   }
   if(hubMediaNear())return;
   if(hub.q.length){
     const l=hub.q.shift();hubSay(l);
-    if(l.wait!==undefined){hub.waitFor=l.wait;hub.introWaitT=75;}
+    if(l.wait!==undefined){hub.waitFor=l.wait;hub.waitSeen=false;hub.introWaitT=75;}
     return;
   }
   hub.t-=dt;
@@ -11279,18 +11590,16 @@ const MAP_STATEMENTS=[
   "Nothing you have seen here is illegal. It is standard, routine, government-approved practice."
 ];
 let mmTimer=null,mmQ=[],mmIdx=0;
-function stopMapMsgs(){clearTimeout(mmTimer);mmTimer=null;const el=$('mapMsg');if(el){el.style.opacity='0';el.textContent='';}}
-function mapMsgShow(text,hold,next){
-  const el=$('mapMsg');if(!el)return;
-  el.textContent=text;el.style.transition='opacity 1.4s ease';
-  void el.offsetWidth;el.style.opacity='1';
-  mmTimer=setTimeout(()=>{el.style.opacity='0';mmTimer=setTimeout(next,1600);},hold);
+function stopMapMsgs(){clearTimeout(mmTimer);mmTimer=null;const el=$('mapMsg');if(el){el.style.opacity='0';el.textContent='';}if(CARD_EL.red)CARD_EL.red.classList.remove('show');}
+function mapMsgShow(text,hold,next,title){ // the red messages now sit in the red card on the right
+  showCard('red',title||'',text,hold,true);
+  mmTimer=setTimeout(()=>{mmTimer=setTimeout(next,1600);},hold);
 }
 function nextStatement(){
   if(doorState!=='map')return;
   if(mmIdx>=mmQ.length){mmQ=[...MAP_STATEMENTS].sort(()=>Math.random()-0.5);mmIdx=0;}
   const t=mmQ[mmIdx++];
-  mapMsgShow(t,7000,()=>{mmTimer=setTimeout(nextStatement,25000+Math.random()*20000);});
+  mapMsgShow(t,7000,()=>{mmTimer=setTimeout(nextStatement,25000+Math.random()*20000);},'TRUTH');
 }
 // each door's own lines play once on arrival, then a random statement fades in every 25-45 s
 function startMapMsgs(lines){
@@ -11354,7 +11663,7 @@ function cltnStrike(){
   // light and flash
   if(!CLTN.light){CLTN.light=new THREE.PointLight(0xcfe0ff,0,160);scene.add(CLTN.light);}
   CLTN.light.position.set(x,y+25,z);CLTN.light.intensity=6;
-  if(!CLTN.flashEl){const f=document.createElement('div');f.style.cssText='position:fixed;inset:0;background:#dfe9ff;opacity:0;pointer-events:none;z-index:25;mix-blend-mode:screen';document.body.appendChild(f);CLTN.flashEl=f;}
+  if(!CLTN.flashEl){const f=document.createElement('div');f.dataset.keep='1';f.style.cssText='position:fixed;inset:0;background:#dfe9ff;opacity:0;pointer-events:none;z-index:25;mix-blend-mode:screen';document.body.appendChild(f);CLTN.flashEl=f;}
   CLTN.flashT=0.5;
   cltnThunder(rig?Math.hypot(x-rig.position.x,z-rig.position.z):40);
   try{triggerHBSpike();}catch(e){}
