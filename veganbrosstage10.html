@@ -5309,11 +5309,46 @@ function leafUpdate(dt){
 //    run-up on the real sand (the scan's own sand hides the water where it's higher, so the shoreline draws itself),
 //    and glowing plankton at night. It measures the real sea height and shoreline itself when you get close.
 const BEACHES=[{name:'Cabbage Beach',lat:25.0846,lon:-77.3069}];
-const BCH={b:null,state:'off',grid:null,i:0,O:new THREE3.Vector3(),U:new THREE3.Vector3(),E:new THREE3.Vector3(),N:new THREE3.Vector3(),mesh:null,mat:null,tex:null,t:0,cLat:0,cLon:0};
-const BCH_G=coarse?60:96, BCH_SPAN=coarse?820:1040;   // scan grid: cells across, metres across
-function bchNear(){
+const BCH={b:null,state:'off',grid:null,i:0,patches:[],G:96,span:1040,failLat:null,failLon:null,O:new THREE3.Vector3(),U:new THREE3.Vector3(),E:new THREE3.Vector3(),N:new THREE3.Vector3(),mesh:null,mat:null,tex:null,t:0,cLat:0,cLon:0};
+function bchG(){return coarse?60:(window.GFX_ULTRA?192:96);}           // scan grid: cells across (Ultra: twice as many, so the squares stay the same size)
+function bchSpan(){return coarse?820:(window.GFX_ULTRA?2080:1040);}   // metres across (Ultra: about 2 km)
+// ── THE WORLD'S COASTS: Natural Earth's free coastline map (1:10m), downloaded once in the background the first time you're
+//    low over Earth, so the water works on any ocean coast. If it can't be fetched, only the BEACHES list works (nothing breaks).
+const COAST={state:'off',cells:null,b:{name:'Coast'},near:false,chkLat:999,chkLon:999,chkT:0};
+const COAST_URL='https://raw.githubusercontent.com/nvkelso/natural-earth-vector/master/geojson/ne_10m_coastline.geojson';
+const COAST_CELL=0.05; // degrees per index cell (~5 km)
+function coastLoad(){
+  COAST.state='loading';
+  fetch(COAST_URL).then(r=>{if(!r.ok)throw new Error(r.status);return r.json();}).then(j=>{
+    const cells=new Map(),add=(k,a,b,c,d)=>{let v=cells.get(k);if(!v){v=[];cells.set(k,v);}v.push(a,b,c,d);};
+    const line=L=>{for(let i=1;i<L.length;i++){const a=L[i-1],b=L[i];
+      const x0=Math.floor(Math.min(a[0],b[0])/COAST_CELL),x1=Math.floor(Math.max(a[0],b[0])/COAST_CELL),y0=Math.floor(Math.min(a[1],b[1])/COAST_CELL),y1=Math.floor(Math.max(a[1],b[1])/COAST_CELL);
+      if(x1-x0>40||y1-y0>40)continue; // (date-line wraps)
+      for(let x=x0;x<=x1;x++)for(let y=y0;y<=y1;y++)add(x*100000+y,a[0],a[1],b[0],b[1]);}};
+    for(const f of j.features||[]){const g=f.geometry;if(!g)continue;if(g.type==='LineString')line(g.coordinates);else if(g.type==='MultiLineString')g.coordinates.forEach(line);}
+    COAST.cells=cells;COAST.state='ready';console.info('[coast] ready,',cells.size,'cells');
+  }).catch(e=>{COAST.state='failed';console.warn('[coast] could not load the coastline map; only the beach list works',e);});
+}
+function coastDist(lat,lon){ // metres to the nearest real coastline (checks ~5 km around you)
+  if(!COAST.cells)return 1e9;
+  const cx=Math.floor(lon/COAST_CELL),cy=Math.floor(lat/COAST_CELL),kx=Math.cos(lat*Math.PI/180)*111320,ky=110540;let best=1e9;
+  for(let x=cx-1;x<=cx+1;x++)for(let y=cy-1;y<=cy+1;y++){const v=COAST.cells.get(x*100000+y);if(!v)continue;
+    for(let i=0;i<v.length;i+=4){const ax=(v[i]-lon)*kx,ay=(v[i+1]-lat)*ky,bx=(v[i+2]-lon)*kx,by=(v[i+3]-lat)*ky,dx=bx-ax,dy=by-ay,l2=dx*dx+dy*dy;
+      let t=l2>0?-(ax*dx+ay*dy)/l2:0;t=t<0?0:t>1?1:t;const ex=ax+t*dx,ey=ay+t*dy,dd=ex*ex+ey*ey;if(dd<best)best=dd;}}
+  return Math.sqrt(best);
+}
+function coastTick(){ // is there real coast near you? (re-checked every second, or after you've moved 100 m)
+  if(COAST.state==='off'){if(ready&&!onB&&nearAlt<20000)coastLoad();return;}
+  if(COAST.state!=='ready')return;
+  const now=performance.now();
+  if(now-COAST.chkT<1000&&apDist(COAST.chkLat,COAST.chkLon,telem.lat,telem.lon)<100)return;
+  COAST.chkT=now;COAST.chkLat=telem.lat;COAST.chkLon=telem.lon;
+  const d=coastDist(telem.lat,telem.lon);COAST.near=d<(COAST.near?4500:3500); // the map can be ~1.5 km out, so a generous reach; a little slack so it doesn't flicker at the edge
+}
+function bchNear(maxAlt){
   if(onB||!ready)return null;
-  for(const b of BEACHES){const d=apDist(b.lat,b.lon,telem.lat,telem.lon);if(d<2600&&nearAlt<1500)return b;}
+  for(const b of BEACHES){const d=apDist(b.lat,b.lon,telem.lat,telem.lon);if(d<2600&&nearAlt<maxAlt)return b;} // the hand-picked beaches always work
+  if(COAST.near&&nearAlt<maxAlt)return COAST.b;                                                                  // anywhere else on a real coast
   return null;
 }
 function bchFrameAt(lat,lon){ // a flat local frame on the sea surface: origin, up, east, north
@@ -5321,15 +5356,16 @@ function bchFrameAt(lat,lon){ // a flat local frame on the sea surface: origin, 
   shEcef(lat,lon,0,BCH.O).applyMatrix4(M);
   BCH.U.set(cl*co,cl*so,sl).transformDirection(M);BCH.N.set(-sl*co,-sl*so,cl).transformDirection(M);BCH.E.set(-so,co,0).transformDirection(M);
 }
-function bchDispose(){
-  if(BCH.mesh){scene3.remove(BCH.mesh);BCH.mesh.geometry.dispose();BCH.mat.dispose();BCH.tex&&BCH.tex.dispose();}
-  BCH.mesh=null;BCH.mat=null;BCH.tex=null;BCH.state='off';BCH.b=null;BCH.grid=null;
+function bchPatchFree(pt){scene3.remove(pt.mesh);pt.mesh.geometry.dispose();pt.mat.dispose();pt.tex.dispose();}
+function bchDispose(){ // leaving the beach: all the water goes
+  BCH.patches.forEach(bchPatchFree);BCH.patches=[];
+  BCH.state='off';BCH.b=null;BCH.grid=null;BCH.failLat=null;BCH.failLon=null;
 }
 const _bo=new THREE3.Vector3(),_bd=new THREE3.Vector3();
 function bchScanStep(n){ // raycast the real ground on a grid, a few rays per frame
-  const g=BCH.grid,G=BCH_G,cell=BCH_SPAN/(G-1),R=6371000;
+  const g=BCH.grid,G=BCH.G,cell=BCH.span/(G-1),R=6371000;
   for(let k=0;k<n&&BCH.i<G*G;k++,BCH.i++){
-    const ix=BCH.i%G,iz=Math.floor(BCH.i/G),x=-BCH_SPAN/2+ix*cell,z=-BCH_SPAN/2+iz*cell;
+    const ix=BCH.i%G,iz=Math.floor(BCH.i/G),x=-BCH.span/2+ix*cell,z=-BCH.span/2+iz*cell;
     _bo.copy(BCH.O).addScaledVector(BCH.E,x).addScaledVector(BCH.N,z).addScaledVector(BCH.U,300);_bd.copy(BCH.U).negate();
     _ray.set(_bo,_bd);_ray.far=600;
     const h=_ray.intersectObject(tiles.group,true);
@@ -5338,7 +5374,7 @@ function bchScanStep(n){ // raycast the real ground on a grid, a few rays per fr
   return BCH.i>=G*G;
 }
 function bchBuild(){
-  const G=BCH_G,g=BCH.grid,cell=BCH_SPAN/(G-1),hs=[...g.h].filter(v=>isFinite(v)).sort((a,b)=>a-b);
+  const G=BCH.G,g=BCH.grid,cell=BCH.span/(G-1),hs=[...g.h].filter(v=>isFinite(v)).sort((a,b)=>a-b);
   if(hs.length<G*G*0.5)return false;
   // sea level: the lowest height that lots of the grid sits on (the flat sea)
   let sea=hs[0],need=Math.max(20,hs.length*0.08);
@@ -5367,13 +5403,13 @@ function bchBuild(){
   }
   const tex=new THREE3.DataTexture(data,G,G,THREE3.RGBAFormat);tex.magFilter=tex.minFilter=THREE3.LinearFilter;tex.needsUpdate=true;
   // the water: a big sheet, fine near the middle and coarser further out
-  const SEG=coarse?110:200,HALF=BCH_SPAN*0.52,pos=[],idx=[];
-  const map=u=>Math.sign(u)*Math.pow(Math.abs(u),1.9)*HALF;
+  const SEG=coarse?110:(window.GFX_ULTRA?300:200),HALF=BCH.span*0.52,pos=[],idx=[];
+  const map=u=>Math.sign(u)*(0.25*Math.abs(u)+0.75*Math.pow(Math.abs(u),1.9))*HALF; // finer near the middle, but never slivers (they made a bright cross)
   for(let j=0;j<=SEG;j++)for(let i=0;i<=SEG;i++)pos.push(map(i/SEG*2-1),0,map(j/SEG*2-1));
   for(let j=0;j<SEG;j++)for(let i=0;i<SEG;i++){const a=j*(SEG+1)+i,b=a+SEG+1;idx.push(a,b,a+1,b,b+1,a+1);}
   const geo=new THREE3.BufferGeometry();geo.setAttribute('position',new THREE3.Float32BufferAttribute(pos,3));geo.setIndex(idx);
   const mat=new THREE3.ShaderMaterial({transparent:true,depthWrite:false,fog:false,
-    uniforms:{uT:{value:0},uField:{value:tex},uSpan:{value:BCH_SPAN},uRun:{value:runUp},uNight:{value:0},uGlow:{value:1},uIn:{value:0},uSky:{value:new THREE3.Color(0xcfe3ee)},uCam:{value:new THREE3.Vector3()},uSun:{value:new THREE3.Vector3(0,1,0)},uLow:{value:coarse?1:0}},
+    uniforms:{uT:{value:0},uField:{value:tex},uSpan:{value:BCH.span},uOth:{value:[new THREE3.Vector3(),new THREE3.Vector3()]},uRun:{value:runUp},uNight:{value:0},uGlow:{value:1},uIn:{value:0},uSky:{value:new THREE3.Color(0xcfe3ee)},uCam:{value:new THREE3.Vector3()},uSun:{value:new THREE3.Vector3(0,1,0)},uLow:{value:coarse?1:0}},
     vertexShader:'#include <common>\n#include <logdepthbuf_pars_vertex>\n'+BCH_SHARED+`varying vec3 vL;varying vec3 vW;varying float vCrest;
       void main(){vec3 p=position;vec4 F=field(p.xz);float sd=F.x*250.;float isW=F.z;
         float sh=1.-smoothstep(0.,40.,sd);                                   // close to the shore
@@ -5386,7 +5422,7 @@ function bchBuild(){
         vL=p;vec4 wp=modelMatrix*vec4(p,1.);vW=wp.xyz;gl_Position=projectionMatrix*viewMatrix*wp;
         #include <logdepthbuf_vertex>
       }`,
-    fragmentShader:'#include <common>\n#include <logdepthbuf_pars_fragment>\n'+BCH_SHARED+`uniform vec3 uSky,uCam,uSun;varying vec3 vL;varying vec3 vW;varying float vCrest;
+    fragmentShader:'#include <common>\n#include <logdepthbuf_pars_fragment>\n'+BCH_SHARED+`uniform vec3 uSky,uCam,uSun;uniform vec3 uOth[2];varying vec3 vL;varying vec3 vW;varying float vCrest;
       void main(){
         #include <logdepthbuf_fragment>
 vec4 F=field(vL.xz);float sd=F.x*250.;
@@ -5408,6 +5444,7 @@ vec4 F=field(vL.xz);float sd=F.x*250.;
         c=mix(c*(1.-uNight*0.88),foamC,foam*0.92)+foamC*foam*0.5*uNight;    // at night the breaking water glows blue
         float a=mix(0.55,0.9,smoothstep(8.,90.,sd));a=max(a,foam*0.95);
         float r=max(abs(vL.x),abs(vL.z))/(uSpan*0.5);a*=(1.-smoothstep(0.8,0.99,r))*uIn;   // soft edge: melts into the real sea, no line
+        for(int k=0;k<2;k++){if(uOth[k].z>0.){float ro=max(abs(vL.x-uOth[k].x),abs(vL.z-uOth[k].y))/uOth[k].z;a*=smoothstep(0.8,0.99,ro);}} // where an older patch already has water, this one steps aside (a soft hand-over, no doubling)
         float dist=length(vW-uCam);c=mix(c,uSky*(1.-uNight*0.85),smoothstep(300.,1200.,dist)*0.8);
         gl_FragColor=vec4(c,a);}`});
   mat.extensions={derivatives:true};
@@ -5415,7 +5452,9 @@ vec4 F=field(vL.xz);float sd=F.x*250.;
   const lift=BCH.O.clone().addScaledVector(BCH.U,sea);
   mesh.matrixAutoUpdate=false;mesh.matrix.makeBasis(BCH.E,BCH.U,BCH.N.clone().negate()).setPosition(lift);mesh.matrixWorldNeedsUpdate=true;
   // field() reads the grid in east/north metres; the mesh's local z points south, so flip it in the lookup
-  scene3.add(mesh);BCH.mesh=mesh;BCH.mat=mat;BCH.tex=tex;BCH.sea=sea;BCH.runUp=runUp;
+  scene3.add(mesh);BCH.sea=sea;BCH.runUp=runUp;
+  BCH.patches.push({mesh,mat,tex,t:0,O:BCH.O.clone(),U:BCH.U.clone(),E:BCH.E.clone(),N:BCH.N.clone(),cLat:BCH.cLat,cLon:BCH.cLon,span:BCH.span});
+  if(BCH.patches.length>3)bchPatchFree(BCH.patches.shift()); // keep the three newest
   return true;
 }
 const BCH_SHARED=`uniform float uT,uSpan,uRun,uNight,uLow,uGlow,uIn;uniform sampler2D uField;
@@ -5426,21 +5465,27 @@ vec4 field(vec2 xz){vec2 uv=vec2(xz.x,-xz.y)/uSpan+0.5;if(uv.x<0.||uv.y<0.||uv.x
 float setAmp(vec2 xz){return 0.55+0.45*sin(uT*0.42+xz.x*0.004+sin(uT*0.13)*2.);}   // big sets and small sets
 float swash(vec2 xz){float ph=uT*0.95+xz.x*0.012+sin(xz.y*0.01)*0.6;return (pow(max(0.,sin(ph)),3.)*0.85+0.08)*setAmp(xz);}`;
 function beachTick(dt){
-  const b=bchNear();
-  if(!b){if(BCH.state!=='off')bchDispose();return;}
-  if(BCH.b!==b){bchDispose();BCH.b=b;BCH.state='scan';BCH.i=0;BCH.cLat=telem.lat;BCH.cLon=telem.lon;
-    bchFrameAt(telem.lat,telem.lon);BCH.grid={h:new Float32Array(BCH_G*BCH_G)};}
-  if(BCH.state==='scan'){if(bchScanStep(coarse?36:80)){BCH.state=bchBuild()?'on':'none';console.info('[beach]',BCH.state,'sea',BCH.sea,'run-up',BCH.runUp);}return;}
-  if(BCH.state==='none'){ // no shoreline under the scan: try again once you've moved on a bit
-    if(apDist(BCH.cLat,BCH.cLon,telem.lat,telem.lon)>120){BCH.b=null;}return;}
-  if(BCH.state==='on'){
-    // walked well away from where we measured: measure again around you
-    if(apDist(BCH.cLat,BCH.cLon,telem.lat,telem.lon)>BCH_SPAN*0.3){bchDispose();return;}
-    const u=BCH.mat.uniforms;BCH.t+=dt;u.uT.value=BCH.t;u.uIn.value=Math.min(1,u.uIn.value+dt/2.5); // fades in
-    u.uNight.value=Math.min(1,Math.max(0,nightFx||0));
-    u.uCam.value.copy(camera3.position);u.uGlow.value=renderer3?1/Math.max(0.25,renderer3.toneMappingExposure):1;
-    _t1.copy(SUN_DIR);u.uSun.value.set(_t1.dot(BCH.E),Math.max(0.15,_t1.dot(BCH.U)),-_t1.dot(BCH.N)).normalize();
+  coastTick();
+  // the water stays once it's made; flying somewhere new adds another patch there. It all goes once you leave the beach (2.6 km away, or above 5 km).
+  const b=bchNear(5000);
+  if(!b){if(BCH.state!=='off'||BCH.patches.length)bchDispose();return;}
+  if(BCH.b!==b){bchDispose();BCH.b=b;BCH.state='idle';}
+  if(BCH.state==='scan'){if(bchScanStep(coarse?36:80)){const ok=bchBuild();if(!ok){BCH.failLat=BCH.cLat;BCH.failLon=BCH.cLon;BCH.failAt=performance.now();}BCH.state='idle';BCH.grid=null;console.info('[beach]',ok?'on':'none','sea',BCH.sea,'run-up',BCH.runUp,'patches',BCH.patches.length);}}
+  else if(BCH.state==='idle'&&bchNear(1500)){
+    const span=bchSpan();
+    const covered=BCH.patches.some(pt=>apDist(pt.cLat,pt.cLon,telem.lat,telem.lon)<pt.span*0.4);           // already standing in water we've made
+    const failed=BCH.failLat!==null&&apDist(BCH.failLat,BCH.failLon,telem.lat,telem.lon)<=120&&performance.now()-BCH.failAt<4000; // didn't work here (map still loading?): try again by itself every 4 s
+    if(!covered&&!failed){BCH.state='scan';BCH.i=0;BCH.G=bchG();BCH.span=span;BCH.cLat=telem.lat;BCH.cLon=telem.lon;
+      bchFrameAt(telem.lat,telem.lon);BCH.grid={h:new Float32Array(BCH.G*BCH.G)};}
+  }
+  const P=BCH.patches,nf=Math.min(1,Math.max(0,nightFx||0)),gl=renderer3?1/Math.max(0.25,renderer3.toneMappingExposure):1;
+  for(let i=0;i<P.length;i++){
+    const pt=P[i],u=pt.mat.uniforms;pt.t+=dt;u.uT.value=pt.t;u.uIn.value=Math.min(1,u.uIn.value+dt/2.5); // fades in
+    u.uNight.value=nf;u.uCam.value.copy(camera3.position);u.uGlow.value=gl;
+    _t1.copy(SUN_DIR);u.uSun.value.set(_t1.dot(pt.E),Math.max(0.15,_t1.dot(pt.U)),-_t1.dot(pt.N)).normalize();
     if(scene3.fog&&scene3.fog.color)u.uSky.value.copy(scene3.fog.color);
+    for(let k=0;k<2;k++){const o=P[i-1-k],v=u.uOth.value[k]; // the older patches next to this one, in its own flat frame
+      if(o){_t1.copy(o.O).sub(pt.O);v.set(_t1.dot(pt.E),-_t1.dot(pt.N),o.span*0.5);}else v.set(0,0,0);}
   }
 }
 
@@ -9456,6 +9501,8 @@ function rwSetFlag(){try{localStorage.setItem('rw_rundown','1');}catch(_){}}
 function rwStop(){rw.timers.forEach(clearTimeout);rw.timers=[];rw.active=false;window.rwHold=false;}
 function rwArrive(d){
   rwStop();
+  rw.timers.push(setTimeout(()=>{if(doorState==='map')showCard('hint','RUN','The Jellies are here',6000,true);},1500));
+  rw.timers.push(setTimeout(()=>{if(doorState==='map')showCard('hint','HIDE & ESCAPE','X to hide and Q to call the Vegan Wagon',7000,true);},7800));
   const first=!rwFlag(),doorStart=(d._hopIdx|0)<=0,steps=[];
   if(d._arriveSay)steps.push({t:d._arriveSay});
   if(first){
@@ -9743,8 +9790,8 @@ function storyAudible(){return !!(story&&story.el&&!story.el.paused&&!story.el.e
 window.addEventListener('tiles3d-died',()=>{try{if(doorState==='map'){closeFeed();exitMapFull();setTimeout(()=>{if(typeof compSay==='function')compSay({k:'ship',t:["Hahaha, you're back. Next time take the shuttle, snack.", "Welcome back, leftovers. Hahaha!", "Hahaha! You came back. Not one chicken ever has.", "You're back! Hahaha. Up there, you're just takeaway."][Math.floor(Math.random()*4)]});},2500);}}catch(_){}});
 window.addEventListener('tiles3d-say',e=>{try{if(doorState==='map'&&typeof compSay==='function'){const d=e.detail;if(d&&typeof d==='object'){if(rw.active)rwStop();compSay({k:'ship',t:d.t},true);}else compSay({k:'ship',t:d});}}catch(_){}}); // urgent ones (RUN) cut straight in
 function compSay(l,force){
-  if(!force&&(storyActive()||storyAudible()))return; // never talk over her (urgent lines duck her instead)
-  if(force&&storyAudible()){try{const se=story.el,v=se.volume;se.volume=Math.min(v,0.25);setTimeout(()=>{se.volume=v;},3500);}catch(_){}}
+  if(storyAudible())return;                 // never talk over her while she's playing
+  if(!force&&storyActive())return;          // ordinary lines also wait for her story to finish
   const el=compEl();el.querySelector('.tx').textContent=l.t;el.classList.add('show');
   clearTimeout(comp.hide);const ms=Math.max(6500,l.t.length*75);comp.hide=setTimeout(()=>el.classList.remove('show'),ms);
   comp.busy=ms+1200;
