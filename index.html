@@ -306,6 +306,70 @@
             font-family: 'Press Start 2P', monospace;
             text-shadow: 0 0 6px #e8d98a88;
         }
+        /* REAL WORLD — water and earth */
+        .game-btn-realworld {
+            background: linear-gradient(180deg, #021a33 0%, #04305c 55%, #0b4a2c 100%);
+            color: #dff8ff;
+            border: 2px solid #29c7ff;
+            box-shadow: 0 0 10px #29c7ff77, inset 0 0 14px #00203f;
+            text-shadow: 0 0 8px #7fe7ff, 0 0 2px #29c7ff;
+            font-family: 'Press Start 2P', monospace;
+            position: relative;
+            overflow: hidden;
+        }
+        .game-btn-realworld::before {
+            content: '';
+            position: absolute;
+            top: 0; left: 0; right: 0; bottom: 0;
+            background:
+                repeating-linear-gradient(115deg, rgba(127,231,255,0) 0 16px, rgba(127,231,255,0.10) 16px 20px, rgba(127,231,255,0) 20px 38px),
+                repeating-linear-gradient(65deg, rgba(255,255,255,0) 0 22px, rgba(255,255,255,0.05) 22px 25px, rgba(255,255,255,0) 25px 46px);
+            background-size: 200% 100%, 200% 100%;
+            animation: rw-water 7s linear infinite;
+            pointer-events: none;
+            z-index: 1;
+        }
+        .game-btn-realworld::after {
+            content: '';
+            position: absolute;
+            top: 0; bottom: 0;
+            left: -40%;
+            width: 35%;
+            background: linear-gradient(90deg, transparent, rgba(160,240,255,0.18), transparent);
+            animation: rw-shine 5s ease-in-out infinite;
+            pointer-events: none;
+            z-index: 2;
+        }
+        @keyframes rw-water {
+            0% { background-position: 0 0, 100% 0; }
+            100% { background-position: -200px 0, 200px 0; }
+        }
+        @keyframes rw-shine {
+            0% { left: -40%; }
+            60%, 100% { left: 120%; }
+        }
+        .game-btn-realworld span.game-btn-inner {
+            position: relative;
+            z-index: 3;
+            display: block;
+        }
+        .game-btn-realworld:hover {
+            background: linear-gradient(180deg, #03284d 0%, #0a4c88 55%, #13703f 100%);
+            border-color: #9df0ff;
+            box-shadow: 0 0 20px #7fe7ff, 0 0 40px #29c7ff88, inset 0 0 20px #003a6b;
+            text-shadow: 0 0 16px #fff, 0 0 6px #7fe7ff;
+            transform: translateY(-2px);
+            color: #fff;
+        }
+        .game-btn-realworld .vhs-tag {
+            display: block;
+            font-size: 0.35rem;
+            color: rgba(150,235,255,0.8);
+            margin-top: 4px;
+            letter-spacing: 2px;
+            font-family: 'Press Start 2P', monospace;
+            text-shadow: 0 0 6px #29c7ff88;
+        }
         @keyframes backrooms-flicker {
             0%,100% { opacity: 1; }
             91% { opacity: 1; }
@@ -377,7 +441,14 @@
             <a href="the-backrooms.html" class="game-btn game-btn-backrooms">
                 <span class="game-btn-inner">
                     📼 Go Dean! The Backrooms
-                    <span class="vhs-tag">[ NEW — ENTER IF YOU DARE ]</span>
+                    <span class="vhs-tag">[ ENTER IF YOU DARE ]</span>
+                </span>
+            </a>
+            <div class="pixel-divider">▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓</div>
+            <a href="veganbrosstage10.html" class="game-btn game-btn-realworld">
+                <span class="game-btn-inner">
+                    🌍 Go Dean! The Real World
+                    <span class="vhs-tag">[ NEW — 1,000 FT WATER SLIDES ]</span>
                 </span>
             </a>
         </div>
