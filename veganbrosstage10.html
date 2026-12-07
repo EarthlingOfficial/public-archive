@@ -3652,7 +3652,7 @@ function shHud(on){
   if(sh.fxEl&&!on)shFxOp(0);
   let cr=document.getElementById('shCredit');
   if(on&&!cr){cr=document.createElement('div');cr.id='shCredit';cr.style.cssText='position:fixed;right:10px;bottom:6px;z-index:30;pointer-events:none;color:rgba(255,255,255,.45);font:9px monospace;letter-spacing:1px';
-    cr.textContent='Shuttle: "Space Shuttle NASA" by VTX (Sketchfab), CC BY-NC-SA 4.0 · Planets: Solar System Scope (CC BY 4.0), NASA';shUiHost().appendChild(cr);}
+    cr.textContent="";shUiHost().appendChild(cr);}
   if(cr)cr.style.display=on?'block':'none';
 }
 // ── sound: engine rumble + roar, booster, and a boom on each speed jump
