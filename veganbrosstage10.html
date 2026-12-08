@@ -2110,7 +2110,7 @@ function renderMax(dt){
 // ══════════════════════════════════════════════════════════════════════
 let ugT=0,readyAt=0;
 function underCheck(dt,P){
-  if(!ready||onB||flyMode3||hyperActive||!tiles||car.on||sh.state==='on')return;
+  if(!ready||onB||flyMode3||hyperActive||!tiles||car.on||sh.state==='on'||SL.ride||(GD&&GD.ride))return; // never while riding a slide or the Giant Drop: they go underground on purpose
   ugT-=dt;if(ugT>0)return;ugT=0.5;
   _ro.copy(P).addScaledVector(gUp,4000);_rd.copy(gUp).negate();
   _ray.set(_ro,_rd);_ray.far=4000;
@@ -6107,6 +6107,14 @@ function slDarkTick(dt){ // under the ground: hide the map (no more insides of t
   if(want!==SLD.on){SLD.on=want;if(tiles&&tiles.group)tiles.group.visible=!want;if(SLD.sph){if(want)scene3.add(SLD.sph);else scene3.remove(SLD.sph);}}
   if(SLD.on&&SLD.sph){SLD.sph.position.copy(camera3.position);SLD.sph.scale.setScalar(1500);}
 }
+function slFillGaps(){ // any point the scan never hit takes the average of its scanned neighbours (instead of the park centre's height)
+  const G=SL.G,g=SL.grid;
+  for(let it=0;it<G;it++){let left=0;const nx=g.slice();
+    for(let iz=0;iz<G;iz++)for(let ix=0;ix<G;ix++){const i=iz*G+ix;if(!isNaN(g[i]))continue;let sum=0,n=0;
+      if(ix>0&&!isNaN(g[i-1])){sum+=g[i-1];n++;}if(ix<G-1&&!isNaN(g[i+1])){sum+=g[i+1];n++;}if(iz>0&&!isNaN(g[i-G])){sum+=g[i-G];n++;}if(iz<G-1&&!isNaN(g[i+G])){sum+=g[i+G];n++;}
+      if(n)nx[i]=sum/n;else left++;}
+    g.set(nx);if(!left)break;}
+}
 function slTick(dt){
   SL.t+=dt;try{slDarkTick(dt);}catch(e){}
   const now=performance.now();
@@ -6120,15 +6128,21 @@ function slTick(dt){
   }
   if(SL.state==='frame'){ // find the ground under the park centre (waits for the map to load there)
     const h=slRayDown(SL.O);if(!h)return;
-    SL.g0=_slA.copy(h).sub(SL.O).dot(SL.U);SL.grid=new Float32Array(SL.G*SL.G).fill(NaN);SL.gi=0;SL.state='scan';
+    SL.g0=_slA.copy(h).sub(SL.O).dot(SL.U);SL.grid=new Float32Array(SL.G*SL.G).fill(NaN);SL.gi=0;SL.scanPass=0;SL.scanWait=0;SL.state='scan';
     SL.grp=new THREE3.Group();SL.grp.matrixAutoUpdate=false;
     _slM.makeBasis(SL.E,SL.U,SL.N).setPosition(_slA.copy(SL.O).addScaledVector(SL.U,SL.g0));SL.grp.matrix.copy(_slM);SL.grp.matrixWorldNeedsUpdate=true;SL.inv.copy(_slM).invert();
     scene3.add(SL.grp);slLoadPartygoer();
   }
   if(SL.state==='scan'){ // a coarse height grid for the supports and the partygoers, a few rays a frame
+    // pass 1 scans everything; 3 s later pass 2 scans everything again (the map has loaded more by then);
+    // then up to 3 more passes, 1.5 s apart, retry only the points that came back empty; any still empty take their neighbours' height
     const G=SL.G,c=SL.span/(G-1);
-    for(let k=0;k<30&&SL.gi<G*G;k++,SL.gi++){const ix=SL.gi%G,iz=Math.floor(SL.gi/G);_slB.set(-SL.span/2+ix*c,0,-SL.span/2+iz*c);slToWorld(_slB,_slA);const h=slRayDown(_slA);SL.grid[SL.gi]=h?slToLocal(h,_slB).y:NaN;}
-    if(SL.gi>=G*G){SL.state='build';}
+    if(SL.scanWait>0){SL.scanWait-=dt;return;}
+    for(let k=0;k<30&&SL.gi<G*G;k++,SL.gi++){if(SL.scanPass>=2&&!isNaN(SL.grid[SL.gi]))continue;
+      const ix=SL.gi%G,iz=Math.floor(SL.gi/G);_slB.set(-SL.span/2+ix*c,0,-SL.span/2+iz*c);slToWorld(_slB,_slA);const h=slRayDown(_slA);if(h)SL.grid[SL.gi]=slToLocal(h,_slB).y;}
+    if(SL.gi>=G*G){SL.scanPass++;let miss=0;for(let i=0;i<G*G;i++)if(isNaN(SL.grid[i]))miss++;
+      if(SL.scanPass===1||(miss>0&&SL.scanPass<5)){SL.gi=0;SL.scanWait=SL.scanPass===1?3:1.5;}
+      else{slFillGaps();SL.state='build';}}
     return;
   }
   if(SL.state==='build'){slBuildPark();SL.state='ready';
@@ -6286,7 +6300,9 @@ function slMove(dt,P){
       R.fwd=R.fv.copy(R.vel).normalize();R.up=R.uv.set(0,1,0);
       let gy=slGround(R.pos.x,R.pos.z);
       R.rgT=(R.rgT||0)-dt;if(R.rgT<=0){R.rgT=0.1;slToWorld(_slFw.copy(R.pos),_slFw2);const hh=slRayDown(_slFw2);R.rg=hh?slToLocal(hh,_slFl).y:null;} // check the real ground under you too (10 times a second)
-      if(R.rg!=null&&R.rg>gy)gy=R.rg;
+      if(R.rg!=null&&R.pos.y>R.rg+1)R.rgOk=1; // only count the real ground once you've been above it: thrown off in an underground section you fly on like before
+      const overPool=SL.slides.some(s=>s.out.pool&&Math.hypot(R.pos.x-s.out.pool.x,R.pos.z-s.out.pool.z)<10); // over a pool: the water always catches you first, like before
+      if(R.rgOk&&!overPool&&R.rg!=null&&R.rg>gy)gy=R.rg;
       const pools=SL.slides.filter(s=>s.out.pool);let inPool=null;pools.forEach(s=>{const pp=s.out.pool;if(Math.hypot(R.pos.x-pp.x,R.pos.z-pp.z)<8.5&&R.pos.y<pp.y+1.2)inPool=s;});
       if(inPool){slSplash();R.st='pool';R.pt=0.79;R.p0=R.pos.clone();R.t0=R.fwd.clone();}
       else if(R.pos.y<gy+1.0||(R.ft+=dt)>30){/* last-resort backstop: never more than 30 s of falling */R.deathAt=Math.round(R.s*SL_DS);slFallDeath(R);}
