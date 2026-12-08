@@ -6207,6 +6207,7 @@ function slRideEnd(respawn){
   }
 }
 const _slP=new SL_V(),_slPw=new SL_V();
+const _slFw=new SL_V(),_slFw2=new SL_V(),_slFl=new SL_V();
 function slPlatformHit(wp){ // the tower tops are solid: you can land and stand on them
   if(SL.state!=='ready'||!SL.grp)return null;slToLocal(wp,_slP);
   for(const s of SL.slides){const t=s.top;if(Math.abs(_slP.x-t.x)<4.1&&Math.abs(_slP.z-t.z)<4.1&&_slP.y>t.y-0.6&&_slP.y<t.y+60){_slP.y=t.y;return slToWorld(_slP,_slPw);}}
@@ -6283,10 +6284,12 @@ function slMove(dt,P){
     if(R.st==='fly'){
       if(!R.screamed&&(R.why==='side'||R.ft>0.9)){R.screamed=1;sfxPlay('fallscream',0.9);}
       R.fwd=R.fv.copy(R.vel).normalize();R.up=R.uv.set(0,1,0);
-      const gy=slGround(R.pos.x,R.pos.z);
+      let gy=slGround(R.pos.x,R.pos.z);
+      R.rgT=(R.rgT||0)-dt;if(R.rgT<=0){R.rgT=0.1;slToWorld(_slFw.copy(R.pos),_slFw2);const hh=slRayDown(_slFw2);R.rg=hh?slToLocal(hh,_slFl).y:null;} // check the real ground under you too (10 times a second)
+      if(R.rg!=null&&R.rg>gy)gy=R.rg;
       const pools=SL.slides.filter(s=>s.out.pool);let inPool=null;pools.forEach(s=>{const pp=s.out.pool;if(Math.hypot(R.pos.x-pp.x,R.pos.z-pp.z)<8.5&&R.pos.y<pp.y+1.2)inPool=s;});
       if(inPool){slSplash();R.st='pool';R.pt=0.79;R.p0=R.pos.clone();R.t0=R.fwd.clone();}
-      else if(R.pos.y<gy+1.0||(R.ft+=dt)>8){/* backstop: never more than 8 s of falling */R.deathAt=Math.round(R.s*SL_DS);slFallDeath(R);}
+      else if(R.pos.y<gy+1.0||(R.ft+=dt)>30){/* last-resort backstop: never more than 30 s of falling */R.deathAt=Math.round(R.s*SL_DS);slFallDeath(R);}
     }
   }
   if(R.st==='pool'){ // shoot out of the end and splash down
