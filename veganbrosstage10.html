@@ -888,15 +888,19 @@ function dayTick(dt){
   _t2.copy(DAY.sunEl>-0.05?DAY.sun:DAY.moon);if(_t2.dot(gUp)<0.08)_t2.addScaledVector(gUp,0.08-_t2.dot(gUp)).normalize();
   sunVec.copy(_t2).lerp(SUN_DIR,k).normalize();
 }
-// the sky angle: turns once every DAY.len on the ground, eases off from 20 to 120 km up and stops in space
+// the sky angle: turns once every DAY.len on the ground, eases off from 20 to 120 km up and stops in space (like the real sky)
 const _skyE=[0,0,0],TAU=Math.PI*2;
 function skyAngle(dt,T){
   ssHelio('earth',T,_skyE);_skyE[0]=-_skyE[0];_skyE[1]=-_skyE[1];_skyE[2]=-_skyE[2];ssEclToEq(_skyE);
   const ra=Math.atan2(_skyE[1],_skyE[0]),lon=(telem.lon||0)*SS_D2R;
   let dl=lon-(ss.lonPrev===undefined?lon:ss.lonPrev);dl=((dl+Math.PI)%TAU+TAU)%TAU-Math.PI;
-  if(ss.thS===undefined||(Math.abs(dl)>5*SS_D2R&&!onB))ss.thS=ra+(DAY.t-0.5)*TAU-lon;  // first frame, or a jump to a new place: keep the same time of day
-  else{const g=onB?0:1-sstep(20000,120000,geo.alt);ss.thS+=dt*g*TAU/(DAY.fast?DAY.len/16:DAY.len);}
-  ss.lonPrev=lon;ss.thS=((ss.thS%TAU)+TAU)%TAU;
+  const th0=ss.thS;let jumped=false;
+  if(ss.thS===undefined||(Math.abs(dl)>5*SS_D2R&&!onB&&geo.alt<20000)){ss.thS=ra+(DAY.t-0.5)*TAU-lon;jumped=true;} // only a jump between places on the ground (never out in space)  // first frame, or a jump to a new place: keep the same time of day
+  else{const g=onB?0:1,kS=onB?1:sstep(20000,120000,geo.alt),wDay=TAU/(DAY.fast?DAY.len/16:DAY.len);
+    ss.thS+=dt*g*wDay; // the stars, the sun and day/night keep turning everywhere, in space too, timelapse included
+    ss.thP=(ss.thP===undefined?ss.thS:ss.thP)+dt*g*(1-kS)*wDay;} // planets and the Moon: rise and set with the sky near Earth's ground; out in space they travel their own paths while the stars sweep past (like Mirror Earth in the older version). No locks. // real: the sky only turns for someone on Earth's ground; in space the planets just travel their real orbits
+  if(ss.thP===undefined)ss.thP=ss.thS;else if(jumped&&th0!==undefined)ss.thP+=ss.thS-th0; // a jump to a new place on the ground moves the planets with the sky
+  ss.lonPrev=lon;ss.thS=((ss.thS%TAU)+TAU)%TAU;ss.thP=((ss.thP%TAU)+TAU)%TAU;
   DAY.t=(((ss.thS+lon-ra)/TAU+0.5)%1+1)%1;
   return ss.thS;
 }
@@ -992,6 +996,7 @@ const GRAIN_ON_MAP=0.0; // 0 = no grain on terrain/buildings (sky only). Raise t
 // spins at Earth's real rate (7.292e-5 rad/s, 23.4 deg tilt), and below 120 km becomes walkable:
 // procedural terrain, its own sunsets and palettes, weather, and random gravity failures.
 const PB_R=6.371e6,PB_SPIN=7.292115e-5,PB_TILT=23.44*Math.PI/180,PB_DIST=1.0e8;
+const PB_SPIN_VIS=2*Math.PI/120; // Mirror Earth visibly spins about once every 2 minutes, always, near or far; standing on it you turn with the ground and the sky wheels overhead
 const PB_VIS_DIST=3.5e7,PB_ORBIT_SPEEDUP=24,PB_ENTER_M=120000,PB_LEAVE_M=170000,PB_DAY_S=420;
 let onB=false,bGroup=null,bGlobe=null,bClouds=null,bAtmo=null,bRings=[],bParts=null,bAlt=1e12,forceRings=false;
 let bSpinAng=0,virtT=0,palIdx=0,lastDay=0,flash=0,flashT=3,wxFog=1,wxCur=0,wxDark=0,wxT=45,bDay=1,bTwi=0;
@@ -1340,17 +1345,15 @@ function planetUpdate(dt){
   const P=camera3.position;
   // it orbits the first Earth; if you're standing on it you ride along
   orbT+=dt*PB_ORBIT_SPEEDUP;orbitPos(_nBc);
-  { const gnd=onB?0:(1-sstep(20000,120000,geo.alt)); // on the ground the sky turns with the day, so Earth 2 rises and sets too
-    pbDayAng+=dt*gnd*Math.PI*2/(DAY.fast?DAY.len/16:DAY.len);
-    _pbAx.set(0,0,1).transformDirection(tiles.group.matrixWorld);
-    _nBc.sub(_C).applyQuaternion(_pbQ.setFromAxisAngle(_pbAx,-pbDayAng)).add(_C); }
   if(onB){_dP.copy(_nBc).sub(Bc);P.add(_dP);prevPos.add(_dP);}
   Bc.copy(_nBc);
-  bSpinAng+=PB_SPIN*dt;
+  const pbSpinW=PB_SPIN_VIS*(0.1+0.9*sstep(2000,120000,bAlt)); // 2-minute spin from space, easing to 10x slower near the ground so the sky above Mirror Earth crawls instead of whipping round
+  bSpinAng+=pbSpinW*dt;
   bQ.copy(bTilt).multiply(_qs.setFromAxisAngle(AX_Y,bSpinAng)).multiply(bAlign);bQinv.copy(bQ).invert();
   bGroup.quaternion.copy(bQ);
-  if(onB){ // the ground turns with the planet, and so do you
-    _qs.setFromAxisAngle(axisW,PB_SPIN*dt);
+  const fRide=onB?1-sstep(60000,110000,bAlt):0; // high up you watch it spin beneath you; once inside its atmosphere you start turning with the ground, fully by 60 km, so the ground is still under you when you land
+  if(fRide>0){ // the ground turns with the planet, and so do you
+    _qs.setFromAxisAngle(axisW,pbSpinW*dt*fRide); // you turn with the ground, at the same speed the planet spins
     _dP.copy(P);
     _rv2.copy(P).sub(Bc).applyQuaternion(_qs);P.copy(Bc).add(_rv2);
     prevPos.add(_dP.sub(P).negate()); // the planet's own turning isn't your speed
@@ -1466,15 +1469,15 @@ const EV_SOUNDS={rain:'',storm:'',wind:'',thunder:'',rumble:''};
 // ── SOUND EFFECTS: Earthling Official's sound files in sfx/. Loops ("beds") ease in and out; one-shots just play.
 //    The gate: Space while riding switches between MUSIC ONLY (no effects at all) and AMBIENT (music + every sound). Remembered.
 const SFX={ctx:null,master:null,buf:{},loading:{},beds:{},touched:new Set(),gate:true,cd:{},W:{rain:0,storm:0,wind:0}};
-try{SFX.gate=localStorage.getItem('eoSfxGate')!=='0';}catch(e){}
+try{localStorage.removeItem('eoSfxGate');}catch(e){} // an old MUSIC ONLY setting no longer sticks
 function sfxCtx(){
   if(!SFX.ctx){const C=window.AudioContext||window.webkitAudioContext;if(!C)return null;try{SFX.ctx=new C();SFX.master=SFX.ctx.createGain();SFX.master.gain.value=SFX.gate?1:0;SFX.master.connect(SFX.ctx.destination);}catch(e){SFX.ctx=null;return null;}}
   if(SFX.ctx.state==='suspended')SFX.ctx.resume().catch(()=>{});return SFX.ctx;}
 ['pointerdown','keydown'].forEach(ev=>window.addEventListener(ev,()=>{if(SFX.ctx&&SFX.ctx.state==='suspended')SFX.ctx.resume().catch(()=>{});},{passive:true}));
 function sfxLoad(n){if(SFX.buf[n]||SFX.loading[n])return;const c=sfxCtx();if(!c)return;SFX.loading[n]=1;
-  fetch('sfx/'+n+'.mp3').then(r=>{if(!r.ok)throw 0;return r.arrayBuffer();}).then(a=>c.decodeAudioData(a)).then(b=>{SFX.buf[n]=b;}).catch(()=>{SFX.loading[n]=2;});}
+  fetch('sfx/'+n+'.mp3').then(r=>{if(!r.ok)throw 0;return r.arrayBuffer();}).then(a=>c.decodeAudioData(a)).then(b=>{SFX.buf[n]=b;const w=SFX.wait&&SFX.wait[n];if(w){delete SFX.wait[n];if(performance.now()-w.t<2000)sfxPlay(n,w.vol,w.rate);}}).catch(()=>{SFX.loading[n]=2;});}
 function sfxPlay(n,vol,rate){ // a one-shot
-  if(!SFX.gate)return null;const c=sfxCtx();if(!c)return null;const b=SFX.buf[n];if(!b){sfxLoad(n);return null;}
+  if(!SFX.gate)return null;const c=sfxCtx();if(!c)return null;const b=SFX.buf[n];if(!b){(SFX.wait||(SFX.wait={}))[n]={t:performance.now(),vol,rate};sfxLoad(n);return null;} // first time: plays as soon as it has loaded
   const sr=c.createBufferSource();sr.buffer=b;if(rate)sr.playbackRate.value=rate;const g=c.createGain();g.gain.value=vol==null?0.8:vol;sr.connect(g);g.connect(SFX.master);sr.start();return {sr,g};}
 function sfxOnce(n,vol,gap){ // a one-shot that can't repeat within `gap` seconds
   const t=performance.now()/1000;if(SFX.cd[n]&&t<SFX.cd[n])return null;const h=sfxPlay(n,vol);if(h)SFX.cd[n]=t+(gap||0);return h;}
@@ -1485,7 +1488,7 @@ function sfxBed(n,vol,dt,rate){ // a loop, easing toward `vol`
   B.v+=(want-B.v)*Math.min(1,(dt||0.016)*1.6);B.g.gain.value=B.v;if(rate)B.sr.playbackRate.value=rate;
   if(B.v<0.003&&want<0.003){try{B.sr.stop();}catch(e){}delete SFX.beds[n];}}
 function sfxBedsEnd(dt){for(const n in SFX.beds)if(!SFX.touched.has(n))sfxBed(n,0,dt);SFX.touched.clear();}
-function sfxSetGate(on){SFX.gate=on;try{localStorage.setItem('eoSfxGate',on?'1':'0');}catch(e){}if(SFX.master)SFX.master.gain.value=on?1:0;}
+function sfxSetGate(on){SFX.gate=on;if(SFX.master)SFX.master.gain.value=on?1:0;} // MUSIC ONLY lasts for this ride only
 const sfxPick=a=>a[Math.floor(Math.random()*a.length)];
 const _evAud={};
 function evSnd(name,on,vol){
@@ -2309,7 +2312,7 @@ function carSetup(g){
   vehSave('car');
   if(car.kind!=='car'&&VEH[car.kind]){const k=car.kind;car.kind=null;vehUse(k);} // you were on the bike: stay on it
 }
-function carPrepFail(){toastEv('CAR FAILED TO LOAD — IS car.glb NEXT TO THE GAME?');const L=car.cbs||[];car.cbs=[];L.forEach(f=>f&&f(false));}
+function carPrepFail(){console.warn('[car] car.glb failed to load'); /* no on-screen message */const L=car.cbs||[];car.cbs=[];L.forEach(f=>f&&f(false));}
 function* carPrepGen(){
   if(!PREP.carBytes)yield prepFetch(CAR_URL).then(b=>{PREP.carBytes=b;});
   if(!PREP.carBytes){carPrepFail();return;}
@@ -2985,7 +2988,27 @@ function ssEclToEq(v){const y=v[1],z=v[2],ce=Math.cos(SS_OBL),se=Math.sin(SS_OBL
 function ssGMST(jd){return ((280.46061837+360.98564736629*(jd-2451545.0))%360+360)%360*SS_D2R;}
 function ssEqToEcef(v,th){const x=v[0],y=v[1],c=Math.cos(th),s=Math.sin(th);v[0]=x*c+y*s;v[1]=-x*s+y*c;return v;}
 const ssT0=Date.now(),ssP0=performance.now();
-function ssJD(){return (ssT0+(performance.now()-ssP0)*SS_TIME_X)/86400000+2440587.5;}
+const SS_SPACE_TIME_X=0.1; // the Sun and Earth's own year run this fast out in space
+const SS_SEE=0.009,SS_ORBIT_VMAX=6e5; // out in space every planet and the Moon travels along its real orbit fast enough to clearly cross your screen
+                                     // (about 20 degrees a minute when you arrive after a warp), but always slower than the hyperspeed you'd have at that distance
+let ssSimMs=0;
+const _ssO0=[0,0,0],_ssO1=[0,0,0],_ssOE=[0,0,0];
+function ssGeoAt(b,T,out){ // where a body is relative to Earth at time T (metres, ecliptic)
+  if(b.id==='moon')return ssMoonGeo(T,out);
+  ssHelio(b.id,T,out);ssHelio('earth',T,_ssOE);out[0]-=_ssOE[0];out[1]-=_ssOE[1];out[2]-=_ssOE[2];return out;
+}
+function ssBodyT(b,dt){ // each planet's own orbit clock: normal near Earth's ground, a steady visible speed out in space
+  if(b.simMs===undefined)b.simMs=ssSimMs;
+  const T=((ssT0+b.simMs)/86400000+2440587.5-2451545)/36525,h=3600/(86400*36525);
+  ssGeoAt(b,T,_ssO0);ssGeoAt(b,T+h,_ssO1);
+  const vReal=Math.max(1,Math.hypot(_ssO1[0]-_ssO0[0],_ssO1[1]-_ssO0[1],_ssO1[2]-_ssO0[2])/3600); // its speed if time ran normally
+  const kSp=onB?1:sstep(20000,120000,geo.alt);
+  const alt=ss.posOK?Math.max(0,camera3.position.distanceTo(b.c)-b.R):1e30;
+  const vWant=Math.min(SS_SEE*alt,SS_ORBIT_VMAX); // how fast it travels: enough to see it move from where you are, never faster than you can fly there
+  b.simMs+=dt*1000*(SS_TIME_X*(1-kSp)+(vWant/vReal)*kSp);
+  return T;
+}
+function ssJD(){return (ssT0+ssSimMs)/86400000+2440587.5;}
 function ssPull(d){return d<=PB_VIS_DIST?d:PB_VIS_DIST*(1+0.38*Math.log10(d/PB_VIS_DIST)/Math.log10(2e13/PB_VIS_DIST));} // drawn distance
 
 // day = rotation period in hours (negative = turns backwards); pole = north pole RA/Dec (deg, J2000)
@@ -3180,7 +3203,7 @@ function ssOrient(b,out){
   const y=[p[1]*x[2]-p[2]*x[1],p[2]*x[0]-p[0]*x[2],p[0]*x[1]-p[1]*x[0]];
   const cs=Math.cos(b.spin),sn=Math.sin(b.spin);
   const X=[x[0]*cs+y[0]*sn,x[1]*cs+y[1]*sn,x[2]*cs+y[2]*sn],Y=[-x[0]*sn+y[0]*cs,-x[1]*sn+y[1]*cs,-x[2]*sn+y[2]*cs];
-  ssEqToEcef(X,ss.th);ssEqToEcef(Y,ss.th);ssEqToEcef(p,ss.th);
+  ssEqToEcef(X,ss.thP);ssEqToEcef(Y,ss.thP);ssEqToEcef(p,ss.thP);
   _ssV.set(X[0],X[1],X[2]).transformDirection(ss.mw);_ssV2.set(Y[0],Y[1],Y[2]).transformDirection(ss.mw);_ssV3.set(p[0],p[1],p[2]).transformDirection(ss.mw);
   _ssM.makeBasis(_ssV,_ssV2,_ssV3);return out.setFromRotationMatrix(_ssM);
 }
@@ -3202,11 +3225,12 @@ function ssUpdate(dt){
   ssBuild();
   SS_BODIES.forEach(b=>{b.grp.visible=true;});
   ss.mw.copy(_Minv).invert();
+  {const kSp=onB?1:sstep(20000,120000,geo.alt);ssSimMs+=dt*1000*(SS_TIME_X*(1-kSp)+SS_SPACE_TIME_X*kSp);}
   const jd=ssJD(),T=(jd-2451545)/36525;ss.T=T;ss.th=skyAngle(dt,T); // the sky turns with the game's day (see skyAngle)
   const E=ssHelio('earth',T,[0,0,0]);
   const P=camera3.position,fovR=camera3.fov*SS_D2R,H=renderer3.domElement.clientHeight||innerHeight;
   // ecliptic north in world (for the Moon's orientation)
-  _ssA[0]=0;_ssA[1]=0;_ssA[2]=1;ssEclToEq(_ssA);ssEqToEcef(_ssA,ss.th);ss.eclN.set(_ssA[0],_ssA[1],_ssA[2]).transformDirection(ss.mw);
+  _ssA[0]=0;_ssA[1]=0;_ssA[2]=1;ssEclToEq(_ssA);ssEqToEcef(_ssA,ss.thP);ss.eclN.set(_ssA[0],_ssA[1],_ssA[2]).transformDirection(ss.mw);
   // how much daylight sky is in front of everything (only near Earth, below the edge of space)
   const nearEarth=!onB&&geo.alt<2e6;
   ss.skyVis=nearEarth?(1-sstep(SKY_FADE_START_M,SKY_FADE_END_M,geo.alt)):0;
@@ -3215,9 +3239,8 @@ function ssUpdate(dt){
   let near=null,nearAlt=1e30;
   for(const b of SS_BODIES){
     if(b.id==='sun'){_ssB[0]=-E[0];_ssB[1]=-E[1];_ssB[2]=-E[2];}
-    else if(b.id==='moon')ssMoonGeo(T,_ssB);
-    else{ssHelio(b.id,T,_ssB);_ssB[0]-=E[0];_ssB[1]-=E[1];_ssB[2]-=E[2];}
-    ssEclToEq(_ssB);ssEqToEcef(_ssB,ss.th);
+    else ssGeoAt(b,ssBodyT(b,dt),_ssB); // planets and the Moon each run on their own orbit clock (see ssBodyT)
+    ssEclToEq(_ssB);ssEqToEcef(_ssB,b.id==='sun'?ss.th:ss.thP);
     if(b.id==='sun')ss.sunEcef.set(_ssB[0],_ssB[1],_ssB[2]).normalize();
     b.cPrev.copy(b.c);ssEcefToWorld(_ssB[0],_ssB[1],_ssB[2],b.c);
   }
@@ -3230,7 +3253,7 @@ function ssUpdate(dt){
     if(b.id!=='sun'&&b.alt<nearAlt){nearAlt=b.alt;near=b;}
     const pd=ssPull(d),k=pd/d;
     b.grp.position.copy(P).addScaledVector(_ssV,k);b.grp.scale.setScalar(b.R*k);
-    if(b.day)b.spin+=dt*SS_TIME_X*2*Math.PI/(b.day*3600);
+    if(b.day)b.spin+=dt*Math.sign(b.day)*2*Math.PI/Math.min(Math.abs(b.day)*3600/(SS_TIME_X*30),300); // visible spin, always (Jupiter ~50 s a turn, Mars ~2 min, none slower than 5 min)
     if(b.id==='moon')ssMoonOrient(b,b.grp.quaternion);else if(b.pole)ssOrient(b,b.grp.quaternion);
     // lighting
     if(!b.emis){_ssV2.copy(ss.sunW).sub(b.c).normalize();b.mat.uniforms.sunDir.value.copy(_ssV2);if(b.ringMat){b.ringMat.uniforms.sunDir.value.copy(_ssV2);b.ringMat.uniforms.pn.value.set(0,0,1).applyQuaternion(b.grp.quaternion);}}
@@ -3298,10 +3321,11 @@ function ssCarry(){
   const th=ss.th;let dth=ss.prevOK?th-ss.thPrev:0;ss.thPrev=th;
   if(dth>Math.PI)dth-=2*Math.PI;if(dth<-Math.PI)dth+=2*Math.PI;
   if(!ss.prevOK){ss.prevOK=true;return;}
+  ss.carry=null;return; // NO LOCK, EVER: you are never carried or turned with a planet
   const P=camera3.position,pt=sh.state==='on'?sh.anchor:P;
   let cap=null,best=1;
   for(const b of SS_BODIES){
-    const rc=Math.max(b.R*60,5*SS_OMEGA*b.c.distanceTo(_C));
+    const rc=b.R+Math.max(100e3,b.R*0.02); // only at the surface (within its atmosphere, about 100 km): out in space you're free and it moves past you
     const k=pt.distanceTo(b.cPrev)/rc;if(k<best){best=k;cap=b;}
   }
   ss.carry=cap;if(!cap)return;
@@ -3724,7 +3748,7 @@ function shSummonTo(a){
   const code=a.n.split(' ')[0],city=a.n.split(' ').slice(1).join(' ');
   const d=a.km;
   shSay('Shuttle requested. It\'ll be waiting on the runway at '+code+' '+city+', about '+(d<1?Math.round(d*1000)+' m':d.toFixed(d<10?1:0)+' km')+' from here. Follow the arrow.');
-  if(!sh.credited){sh.credited=true;setTimeout(()=>toastEv('SHUTTLE MODEL: "SPACE SHUTTLE NASA" BY VTX (SKETCHFAB) · CC BY-NC-SA 4.0'),5000);}
+  sh.credited=true; // credits live on the title screen, not in the game
 }
 function shBoard(){
   const P=camera3.position;
@@ -6262,7 +6286,7 @@ function slMove(dt,P){
       const gy=slGround(R.pos.x,R.pos.z);
       const pools=SL.slides.filter(s=>s.out.pool);let inPool=null;pools.forEach(s=>{const pp=s.out.pool;if(Math.hypot(R.pos.x-pp.x,R.pos.z-pp.z)<8.5&&R.pos.y<pp.y+1.2)inPool=s;});
       if(inPool){slSplash();R.st='pool';R.pt=0.79;R.p0=R.pos.clone();R.t0=R.fwd.clone();}
-      else if(R.pos.y<gy+1.0||(R.ft+=dt)>90){R.deathAt=Math.round(R.s*SL_DS);slFallDeath(R);}
+      else if(R.pos.y<gy+1.0||(R.ft+=dt)>8){/* backstop: never more than 8 s of falling */R.deathAt=Math.round(R.s*SL_DS);slFallDeath(R);}
     }
   }
   if(R.st==='pool'){ // shoot out of the end and splash down
@@ -6431,9 +6455,9 @@ function slPartygoers(dt,me){
     const want=d<60?Math.atan2(dx,dz):a.yaw0;let dy=want-a.yaw;dy=Math.atan2(Math.sin(dy),Math.cos(dy));a.yaw+=dy*Math.min(1,dt*2);
     let hy=0;if(d<60){hy=Math.atan2(dx,dz)-a.yaw;hy=Math.atan2(Math.sin(hy),Math.cos(hy));hy=Math.max(-1.1,Math.min(1.1,hy));}
     const wave=d<30&&!(SL.ride&&SL.ride.sl===s)&&(a.ph%3)<1.4,tap=Math.max(0,Math.sin(a.ph*9))*0.35;
-    slBone(a,'L_Upperarm',0,0,1.0);slBone(a,'L_Forearm',0,0,-1.6);
-    if(wave){slBone(a,'R_Upperarm',0,0,-2.4);slBone(a,'R_Forearm',0,0,0.3+0.55*(1+Math.sin(a.ph*12)));}
-    else{slBone(a,'R_Upperarm',0,0,-1.0);slBone(a,'R_Forearm',0,0,1.6);}
+    slBone(a,'R_Upperarm',0,0,-1.0);slBone(a,'R_Forearm',0,0,1.6);
+    if(wave){slBone(a,'L_Upperarm',0,0,2.4);slBone(a,'L_Forearm',0,0,-(0.3+0.55*(1+Math.sin(a.ph*12))));}
+    else{slBone(a,'L_Upperarm',0,0,1.0);slBone(a,'L_Forearm',0,0,-1.6);}
     slBone(a,'R_Foot',-tap);slBone(a,'Spine02',0.04,0,0.05*Math.sin(a.ph*0.8));
     slBone(a,'NeckTwist01',0,hy*0.4+(d>=60?0.15*Math.sin(a.ph*2.2):0));slBone(a,'Head',-0.08,hy*0.6,0.12);
     a.hold.position.set(a.x,a.y,a.z);a.hold.rotation.set(0,a.yaw,0);
@@ -6750,6 +6774,7 @@ const _sxV=new THREE3.Vector3(),_sxL=new SL_V();
 const SX={park:'',flyPrev:new THREE3.Vector3(),hasPrev:false,pop:8,talk:6,creep:25,space:60,radio:200,grounded:true,hyper:false,levNear:{},gaPh:'',screamed:new Set()};
 function sfxBreak(){sfxPlay('bodydrop',1);setTimeout(()=>sfxPlay(sfxPick(['bone','bone2','bone3']),1),120);}
 function sfxTick(dt){
+  if(!SFX.gate&&!SL.ride&&!GD.ride)sfxSetGate(true); // off the slide or the Giant Drop: sounds back on
   if(!SFX.gate||!ready||!camera3){sfxBedsEnd(dt);return;}
   const me=camera3.position,R=SL.ride,agl=(telem&&typeof telem.agl==='number')?telem.agl:nearAlt,space=!onB&&nearAlt>100000,ship=sh.state==='on';
   let sp=0;if(SX.hasPrev)sp=Math.min(1e8,me.distanceTo(SX.flyPrev)/Math.max(dt,1e-4));SX.flyPrev.copy(me);SX.hasPrev=true;
@@ -11811,7 +11836,11 @@ function pklGo(n){
 window.addEventListener('keydown',e=>{
   if(doorState!=='map'){if(pkl.open)pklToggle(false);return;}
   const tg=e.target&&e.target.tagName;if(!pkl.open&&(SR.open||tg==='INPUT'||tg==='TEXTAREA'||(typeof comp!=='undefined'&&comp.vOpen)))return; // typing somewhere else: leave it alone
-  if(e.key===PARK_KEY&&!pkl.open){e.preventDefault();e.stopImmediatePropagation();if(!e.repeat)pklToggle(!pkl.open);return;}
+  if(e.key===PARK_KEY&&!pkl.open){
+    // in the shuttle or in space, 6 belongs to the planets: let it through, never open the park list
+    const T3=window.Tiles3D;let up=false;try{const pd=T3&&T3.getPlanetDist?T3.getPlanetDist():null;up=!!(T3&&T3.isInShuttle&&T3.isInShuttle())||!!(pd&&(pd.onMirror||pd.earth>100000));}catch(_){}
+    if(up)return;
+    e.preventDefault();e.stopImmediatePropagation();if(!e.repeat)pklToggle(!pkl.open);return;}
   if(e.key==='Tab'&&pkl.open){pklToggle(false);return;} // Tab is the keys menu: let it through
   if(!pkl.open)return;
   e.stopImmediatePropagation();
