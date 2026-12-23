@@ -975,6 +975,7 @@ function updateSky3(dt,alt){
     let bOp=sstep(-0.2,0.0,e)*(1-aOp);                            // the dusk / dawn sky, low sun
     let night=1-sstep(-0.2,0.0,e);                                // 0 in daylight, 1 once the glow has gone
     aOp=aOp+(1-aOp)*rk;bOp*=1-rk;night*=1-rk;
+    const mnK=(typeof MN!=='undefined'&&MN.nk)||0;if(mnK>0.001){aOp*=1-mnK;bOp*=1-mnK;night=Math.max(night,mnK);} // v44: the flytrap pulls the night in a few seconds after it sprouts
     const deep=night*(1-0.6*m);                                   // no moon up = as dark as it gets
     nightFx=night;nightPost=sstep(0.82,0.97,deep); // blur and colour shift only around the darkest minute
     if(skyMatA)skyMatA.opacity=aOp*skyVisibility;
@@ -982,7 +983,7 @@ function updateSky3(dt,alt){
     if(skyMatC)skyMatC.opacity=Math.max(0,1-aOp-bOp)*0.85*skyVisibility*(1-0.75*deep*(1-m));
     if(starsPts)starsPts.material.opacity=Math.max(1-skyVisibility,night*0.95)*STAR_MAX;
     if(scene3.fog){scene3.fog.color.set(0x14202d).lerp(_fcNight,night*0.9);if(rk)scene3.fog.color.lerp(RED_FOG,rk);}
-    const day=sstep(-0.05,0.2,e);
+    const day=sstep(-0.05,0.2,e)*(1-mnK);
     hemiI=1.2*(0.12+0.88*day)+0.25*m*night;sunI=1.6*day;
     hemiTint.setRGB(1-0.35*night*m,1-0.25*night*m,1);              // moonlight is cool and blue
     if(renderer3)renderer3.toneMappingExposure=1-Math.pow(deep,1.2)*0.8-night*m*0.48*(1-deep*0.6); // pitch black for a moment, then moonlit
@@ -5472,7 +5473,7 @@ function ytBBClear1(B){
   Object.assign(B,{on:false,mesh:null,css:null,wrap:null,ov:null,ifr:null});
 }
 function ytNear(){if(!camera3)return null;let n=null,bd=1e18;for(const B of YT_ALL){if(!B.on)continue;const d=Math.max(0,camera3.position.distanceTo(B.mesh.position)-B.W/2);if(d<bd){bd=d;n=B;}}return n?{B:n,d:bd}:null;}
-function ytBBDist(){const n=ytNear();return n?n.d:null;}
+function ytBBDist(){const n=ytNear();if(n&&n.B===YT_BB&&n.d>35)return null;return n?n.d:null;} // v47b: Paris (Not Your Factory) only: press V from within 35 m of the screen's edge, so the red slide never sets it off
 function ytAnyPlaying(){return YT_ALL.some(B=>B.playing);}
 function ytNearPlaying(){const n=ytNear();return !!(n&&n.B.playing);}
 function ytBBToggle(){
@@ -6110,7 +6111,7 @@ const SL_SONGS=[
  {f:'panic',t:'Panic',tags:['SLAUGHTERHOUSES','LIBERATION'],info:['Panic starts inside the room most people never see: the shackles, the scalding tanks, the line that never stops moving.','It names the corporate lies that keep it hidden under artificial skies, then flips the story. The chains rust, the gates come unbolted, and the rescue shakes the town.','By the end the slaughterhouse engines are forced to a stop. The furnace is cold; the future is untold.']},
  {f:'ringmaster-song',t:'Ringmaster'},{f:'sloppy-seconds',t:'Sloppy Seconds'},{f:'smirkest',t:'Smirkest'},{f:'steak-knives-out',t:'Steak Knives Out'},
  {f:'the-cold-machine',t:'The Cold Machine',tags:['FACTORY FARMING','PROFIT'],info:['Locked in rows beneath the fluorescent glare. The Cold Machine is about a system optimized and neat on a ledger sheet, and everything that sheet leaves out.','Confinement measured by the square foot, the spent and discarded moved out of sight to make room for the next generation. It\'s called progress. It\'s called routine.','The choice remains to step outside the track, and choose a path that never turns back.']},
- {f:'the-expiration-date',t:'The Expiration Date'},{f:'theatrical-disguise',t:'Theatrical Disguise'},
+ {f:'the-expiration-date',t:'Expiration Date'},{f:'theatrical-disguise',t:'Theatrical Disguise'},
  {f:'zoonotic',t:'Zoonotic Collapse',tags:['PANDEMICS','FACTORY FARMING'],info:['Bred in the dark, cultivated in grease. Zoonotic Collapse is about factory farms as incubators: a trillion hosts, antibiotic static, and a fever waiting for the door to open.','You built the incubator. The song follows the spill from the feeding trough to the corporate suite and out to every street.','Nature comes back to settle the score. Nothing can vaccinate a dying world.']}];
 const SL_V=THREE3.Vector3;
 const SL={park:null,state:'off',grp:null,inv:new THREE3.Matrix4(),slides:[],O:new SL_V(),U:new SL_V(),E:new SL_V(),N:new SL_V(),g0:0,grid:null,gi:0,G:36,span:1500,
@@ -7596,12 +7597,14 @@ function mrOutMove(dt,P){
   // hold SPACE to fight the tumble
   if(MR.spc){O.held+=dt;O.rate=Math.max(0,O.rate-dt*2.6);}else if(!O.ok)O.rate=Math.min(3.5,O.rate+dt*1.4);
   if(O.held>1.2&&O.rate<0.4)O.ok=true;
-  if(O.ok){O.rate=Math.max(0,O.rate-dt*3);
-    if(dLookX)Q3.premultiply(_moQ2.setFromAxisAngle(U,-dLookX));
-    _moA.set(0,0,-1).applyQuaternion(Q3);_moA.addScaledVector(U,-_moA.dot(U));
-    if(_moA.lengthSq()>1e-6){_moA.normalize();_moB.crossVectors(_moA,U).normalize();_moM.makeBasis(_moB,U,_moC.copy(_moA).negate());_moQ.setFromRotationMatrix(_moM);
-      _moQ2.setFromAxisAngle(AX_X,-0.35);_moQ.multiply(_moQ2);Q3.slerp(_moQ,Math.min(1,dt*3));}}
+  if(O.ok)O.rate=Math.max(0,O.rate-dt*3);
+  // the mouse always turns your view, tumbling or steady (no camera lock)
+  if(dLookX||dLookY){_moQ2.setFromAxisAngle(AX_Y,-dLookX);Q3.multiply(_moQ2);_moQ2.setFromAxisAngle(AX_X,-dLookY);Q3.multiply(_moQ2);}
   dLookX=0;dLookY=0;
+  if(O.ok){ // steady: level the horizon, keep where you're looking
+    _moA.set(0,0,-1).applyQuaternion(Q3);_moB.crossVectors(_moA,U);
+    if(_moB.lengthSq()>1e-6){_moB.normalize();_moC.crossVectors(_moB,_moA).normalize();_moA.negate();
+      _moM.makeBasis(_moB,_moC,_moA);_moQ.setFromRotationMatrix(_moM);Q3.slerp(_moQ,Math.min(1,dt*3));}}
   if(O.rate>0.01){_moQ2.setFromAxisAngle(O.spin,O.rate*dt);Q3.multiply(_moQ2);}
   Q3.normalize();camera3.quaternion.copy(Q3);
   // the ground
@@ -7862,6 +7865,9 @@ function mnAppear(E,R){
 }
 function mnTick(dt){
   const R=MR.ride;
+  { // v44: once the flytrap has sprouted (a few seconds into its rise), night falls over the next few seconds and stays while it's on the line
+    const E0=MN.E,ft=MN.st==='on'&&E0&&E0.k==='flytrap'&&E0.st!=='wait'&&E0.st!=='buried'&&!(E0.st==='rise'&&E0.t<3);
+    MN.nk=(MN.nk||0)+((ft?1:0)-(MN.nk||0))*Math.min(1,dt*(ft?0.4:0.25));if(MN.nk<0.001)MN.nk=0;}
   { // v41: the flytrap's trigger lives here, apart from the TV. It just watches the train video: once it starts playing
     // the flytrap is coming (one per play-through), timed off the video's own length to arrive as it finishes.
     const V=MV.vid,now=performance.now()/1000;
@@ -7979,7 +7985,7 @@ function mnHoldTick(E,R,dt){
     if(E.t>1.6){E.st='flight';E.t=0;E.vel=new THREE3.Vector3().addScaledVector(E.S,-48*g).addScaledVector(E.F,22*g).addScaledVector(U,20*g);
       E.spin=new THREE3.Vector3(Math.random()-0.5,Math.random()-0.5,Math.random()-0.5).normalize();MN.flail=2;try{sfxPlay('fallscream',1);}catch(e){}
       if(MR.ride){try{MN.freed=true;mrOutStart(MR.ride);MR.ghost=null; // v42: thrown clear of the train: your own free fall, the car flies on without you
-        MR.out.vel.copy(E.vel).multiplyScalar(0.35).addScaledVector(U,6).addScaledVector(E.F,(Math.random()-0.5)*16);}catch(er){console.warn('[monster] throw free',er);}}}
+        mnFling(MR.out,U);}catch(er){console.warn('[monster] throw free',er);}}}
   }else if(E.st==='flight'){ // tumbling through the air with you inside
     E.vel.addScaledVector(U,-9.8*dt);E.cp.addScaledVector(E.vel,dt);E.cq.premultiply(_mnQ.setFromAxisAngle(E.spin,1.6*dt)).normalize();
     E.aim=null;E.walk=0;
@@ -8037,7 +8043,12 @@ function mnSnatchTick(E,dt){
 // ---- you
 function mnPlayerOut(E,R){ // thrown out of the back: the fall (hold Space, 1 in 12)
   mrOutStart(R);MR.ghost=null; // the car isn't going anywhere: it's in its hand
-  MR.out.vel.set(0,0,0).addScaledVector(E.U,-6).addScaledVector(E.S,(Math.random()-0.5)*10);
+  mnFling(MR.out,E.U);
+}
+function mnFling(O,U){ // flung clear in a random direction: none of the train's speed comes with you
+  const d=new THREE3.Vector3(Math.random()-0.5,Math.random()-0.5,Math.random()-0.5);d.addScaledVector(U,-d.dot(U));
+  if(d.lengthSq()<1e-6)d.crossVectors(U,Math.abs(U.x)<0.9?new THREE3.Vector3(1,0,0):new THREE3.Vector3(0,1,0));
+  d.normalize();O.vel.copy(d).multiplyScalar(6+Math.random()*6).addScaledVector(U,2+Math.random()*3);
 }
 function mnPlayerTaken(E){ // out of the car and straight into it
   const P=camera3.position;MN.pl={t:0,p0:P.clone(),q0:Q3.clone(),dead:false};MR.ride=null;MR.suck=null;
@@ -8970,6 +8981,7 @@ function loop(){
   prepTick(dt);carParkedTick(dt);
   evaSpdHyper=hyperSpd;evaSpdMult=speedMult;
   if(sh.state==='on'){shUpdate(dt,P);}
+  else if(mglMove(dt,P)){ /* v44: the glider home from the Moon */ }
   else if(evMove(dt,P)){ /* a rare event (launch / explosion) is carrying you */ if(car.on)carLeave(); }
   else if(sjMove(dt,P)){ /* a street jellyfish has you (or the car) */ }
   else if(bxMove(dt,P)){ /* the boxhead has you */ }
@@ -9321,13 +9333,13 @@ const PL_TVS=`attribute vec2 puv;varying vec2 vUv;varying vec3 vN;varying vec3 v
 void main(){vUv=puv;vN=normal;vLP=position;vec4 mv=modelViewMatrix*vec4(position,1.0);vVP=mv.xyz;gl_Position=projectionMatrix*mv;
 #include <logdepthbuf_vertex>
 }`;
-const PL_TFS=`uniform sampler2D map;uniform float hasMap,sunI,fogD,fine,pR,pHas;uniform vec3 tint,sunL,amb,fogC;varying vec2 vUv;varying vec3 vN;varying vec3 vLP;varying vec3 vVP;
+const PL_TFS=`uniform sampler2D map;uniform float hasMap,sunI,fogD,fine,pR,pHas,tintK;uniform vec3 tint,sunL,amb,fogC;varying vec2 vUv;varying vec3 vN;varying vec3 vLP;varying vec3 vVP;
 #include <logdepthbuf_pars_fragment>
 float hh(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
 float vn(vec2 p){vec2 i=floor(p),f=fract(p),u=f*f*(3.0-2.0*f);return mix(mix(hh(i),hh(i+vec2(1,0)),u.x),mix(hh(i+vec2(0,1)),hh(i+vec2(1,1)),u.x),u.y);}
 void main(){
 #include <logdepthbuf_fragment>
-  vec3 c=hasMap>0.5?mix(texture2D(map,vUv).rgb,tint,0.3):tint;
+  vec3 c=hasMap>0.5?mix(texture2D(map,vUv).rgb,tint,tintK):tint;
   float n=vn(vLP.xz*0.012)*0.4+vn(vLP.xz*0.09)*0.3+vn(vLP.xz*0.7)*0.2*fine+vn(vLP.xz*4.0)*0.1*fine;
   c*=0.72+0.5*n;
   vec3 N=normalize(vN);c*=1.0-0.3*clamp((1.0-N.y)*2.0,0.0,1.0);
@@ -9341,7 +9353,7 @@ void main(){
 #include <colorspace_fragment>
 }`;
 const PL_LOOK={ // sky and light for each world
-  moon:{sunI:3.0,amb:[0.025,0.026,0.03],fog:0,fogC:[0,0,0],sky:null,sun3:3.0,hemi:0.08,hemiC:0x8899aa,hemiG:0x222222},
+  moon:{sunI:1.1,tintK:0,amb:[0.025,0.026,0.03],fog:0,fogC:[0,0,0],sky:null,sun3:3.0,hemi:0.08,hemiC:0x8899aa,hemiG:0x222222},
   mercury:{sunI:3.6,amb:[0.02,0.02,0.022],fog:0,fogC:[0,0,0],sky:null,sun3:3.6,hemi:0.06,hemiC:0x8899aa,hemiG:0x222222},
   mars:{sunI:1.9,amb:[0.2,0.13,0.09],fog:0.000035,fogC:[0.72,0.52,0.38],sky:{hor:[0.8,0.6,0.43],zen:[0.5,0.34,0.25],aH:0.96,aZ:0.8},sun3:1.9,hemi:0.55,hemiC:0xd8a080,hemiG:0x553322},
   venus:{sunI:0.55,amb:[0.42,0.24,0.1],fog:0.00028,fogC:[0.62,0.38,0.16],sky:{hor:[0.72,0.47,0.22],zen:[0.5,0.3,0.12],aH:1,aZ:1},sun3:0.5,hemi:1.1,hemiC:0xe0a060,hemiG:0x603010}
@@ -9607,7 +9619,7 @@ function plUV(x,z,arr,i){const ll=plLocToLL(x,z);arr[i]=((ll.lon+180)%360+360)%3
 function plTerrainMat(){
   const L=PL_LOOK[PL.id],S=PL.S,m=PL.b.mat.uniforms.map.value;
   return new THREE3.ShaderMaterial({vertexShader:PL_TVS,fragmentShader:PL_TFS,fog:false,side:THREE3.DoubleSide,
-    uniforms:{map:{value:m},hasMap:{value:(m&&PL.id!=='venus')?1:0},tint:{value:new THREE3.Color(...S.tint)},sunL:{value:PL.sunL},sunI:{value:L.sunI},
+    uniforms:{map:{value:m},hasMap:{value:(m&&PL.id!=='venus')?1:0},tint:{value:new THREE3.Color(...S.tint)},sunL:{value:PL.sunL},sunI:{value:L.sunI},tintK:{value:L.tintK===undefined?0.3:L.tintK},
       amb:{value:new THREE3.Color(...L.amb)},pR:{value:PL.R},pHas:{value:m?1:0},fogD:{value:L.fog},fogC:{value:new THREE3.Color(...L.fogC)},fine:{value:PL.tier>0?1:0.6}}});
 }
 // the far ground: 80 km of real heights round you; its outer edge tucks under the planet so there's no seam
@@ -9732,7 +9744,8 @@ function plWatch(dt){
   if(PL.gnd&&(!ok||PL.b!==nb||ss.nearAlt>40000))plGndDrop();
   if(!ok)return;
   const ll=plLatLon(nb,camera3.position,_plLL);
-  if(!PL.gnd&&ss.nearAlt<30000)plGndBuild(nb,ll.lat,ll.lon);
+  if(!PL.gnd&&ss.nearAlt<30000){plGndBuild(nb,ll.lat,ll.lon);
+    if(nb.id==='moon'&&sh.state==='on'&&performance.now()-(PL.landSaidT||-1e9)>600000){PL.landSaidT=performance.now();try{window.compSay&&window.compSay({k:'base',t:"Careful where you land, Earthling. The ground out here isn't flat."},true);}catch(e){}}} // v45
   if(!PL.gnd)return;
   plFrameUpdate();
   _plV.copy(camera3.position);PL.grp.worldToLocal(_plV);PL.camY=_plV.y;
@@ -9783,10 +9796,11 @@ function plWalkStart(x,y,z,fromShuttle){
   // keep looking the way you were looking
   _plQ.copy(PL.gqi).multiply(camera3.quaternion);_plE.setFromQuaternion(_plQ,'YXZ');PL.yaw=_plE.y;PL.pitch=Math.max(-1.2,Math.min(1.2,_plE.x));
   flyMode3=false;fVel.set(0,0,0);dLookX=0;dLookY=0;plRoverLoad();plAudioStart();
+  try{msOnWalk();}catch(e){console.warn('[moon story]',e);} // v44
   if(!PL.saidHere){PL.saidHere={};}if(!PL.saidHere[PL.id+(PL.base?'b':'')]){PL.saidHere[PL.id+(PL.base?'b':'')]=1;const t=PL.base?PL.S.say:PL.S.sayAny;
     if(t)setTimeout(()=>{if(PL.on)try{window.compSay&&window.compSay({k:'base',t},true);}catch(e){}},2500);}
 }
-function plWalkEnd(){PL.on=false;PL.rv.on=false;plAudioStop();plPrompt(null);if(PL.arrowEl)PL.arrowEl.style.opacity='0';if(PL.glowEl)PL.glowEl.style.opacity='0';Q3.copy(camera3.quaternion);dLookX=0;dLookY=0;}
+function plWalkEnd(){try{msLeave();}catch(e){}PL.on=false;PL.rv.on=false;plAudioStop();plPrompt(null);if(PL.arrowEl)PL.arrowEl.style.opacity='0';if(PL.glowEl)PL.glowEl.style.opacity='0';Q3.copy(camera3.quaternion);dLookX=0;dLookY=0;}
 function plFlyOff(){ // F: up and away, on foot
   plWalkEnd();PL.noLandT=performance.now()+4000;flyMode3=true;onGround3=false;fVel.copy(_plV.set(0,1,0).applyQuaternion(PL.gq)).multiplyScalar(25);
 }
@@ -9801,9 +9815,12 @@ function plEls(){
 function plPrompt(t){plEls();if(t){if(PL.promptEl.textContent!==t)PL.promptEl.textContent=t;PL.promptEl.style.opacity='1';}else PL.promptEl.style.opacity='0';}
 // ── keys and mouse while you're on the ground (everything else sits these out until you fly off or board)
 function plKey(e){
-  if(!PL.on||e.key==='Escape')return;const ae=document.activeElement;if(ae&&/^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName))return;
+  if(!PL.on||!running||e.key==='Escape')return;const ae=document.activeElement;if(ae&&/^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName))return;
   const k=(e.key||'').toLowerCase();
   if(k==='backspace'){if(!e.repeat)wmToggle();e.preventDefault();e.stopImmediatePropagation();return;}
+  if(k==='tab')return; // v45: Tab goes through to the keys menu (it has a Moon page)
+  if(k==='r'&&!PL.rv.on&&!e.repeat){e.preventDefault();e.stopImmediatePropagation();try{cityRadioOff=!cityRadioOff;radioPlug();}catch(er){}return;} // v45: R on foot turns the radio on / off, like in the city
+  try{if(msKey(k,e))return;}catch(er){console.warn('[moon story]',er);} // v44
   if(k==='j'&&!e.repeat&&!PL.rv.on&&sh.state==='waiting'&&sh.obj&&sh.obj.parent&&camera3.position.distanceTo(sh.pos)<90){plWalkEnd();return;} // J beside your shuttle: the normal J gets you in
   e.preventDefault();e.stopImmediatePropagation();
   if(PL.pendingLink){const u=PL.pendingLink;PL.pendingLink=null;try{window.open(u,'_blank','noopener');}catch(er){}}
@@ -9818,8 +9835,8 @@ function plKey(e){
   if(R.on&&k==='r'){try{wmMagic();window.cradioToggle&&window.cradioToggle();}catch(er){}return;}
   if(R.on&&k==='t'){try{wmMagic();window.cradioNext&&window.cradioNext(true);}catch(er){}return;}
 }
-function plKeyUp(e){if(!PL.on||e.key==='Escape')return;e.stopImmediatePropagation();const k=(e.key||'').toLowerCase();PL.keys[k]=false;if(k==='shift')PL.keys.shift=false;}
-function plMouse(e){if(!PL.on)return;e.stopImmediatePropagation();if(!document.pointerLockElement)return;
+function plKeyUp(e){if(!PL.on||!running||e.key==='Escape')return;e.stopImmediatePropagation();const k=(e.key||'').toLowerCase();PL.keys[k]=false;if(k==='shift')PL.keys.shift=false;}
+function plMouse(e){if(!PL.on||!running)return;e.stopImmediatePropagation();if(!document.pointerLockElement)return;
   const R=PL.rv;if(R.on&&R.cam==='in'){R.lookYaw=Math.max(-1.6,Math.min(1.6,R.lookYaw-e.movementX*0.0022));R.lookPitch=Math.max(-0.9,Math.min(0.7,R.lookPitch-e.movementY*0.0022));return;}
   if(R.on)return;PL.yaw-=e.movementX*0.0022;PL.pitch=Math.max(-1.45,Math.min(1.45,PL.pitch-e.movementY*0.0022));}
 window.addEventListener('keydown',plKey,true);window.addEventListener('keyup',plKeyUp,true);window.addEventListener('mousemove',plMouse,true);
@@ -9833,8 +9850,9 @@ function plFrame(dt){
   try{satUpdate(dt);}catch(e){}
   if(!PL.grp){PL.on=false;return;}
   plFrameUpdate();
+  msTickSafe(dt); // v44: the Moon story (only does anything at Tranquility)
   const k=PL.keys,R=PL.rv,S=PL.S;
-  if(!R.on){
+  if(!R.on&&!MS.hold){
     const f=(k.w||k.arrowup?1:0)-(k.s||k.arrowdown?1:0),s=(k.d||k.arrowright?1:0)-(k.a||k.arrowleft?1:0),spd=k.shift?6.5:3.2;
     const fx=-Math.sin(PL.yaw),fz=-Math.cos(PL.yaw),rx=Math.cos(PL.yaw),rz=-Math.sin(PL.yaw);
     let mx=fx*f+rx*s,mz=fz*f+rz*s;const ml=Math.hypot(mx,mz);if(ml>0){mx/=ml;mz/=ml;}
@@ -9847,7 +9865,7 @@ function plFrame(dt){
     else{if(gy<PL.pos.y-0.6){PL.ground=false;PL.vy=0;}else PL.pos.y=gy;}
     if(PL.ground&&ml>0){PL.stepD+=spd*dt;if(PL.stepD>0.72){PL.stepD=0;PL.stepSide=-PL.stepSide;
       plPrint(PL.pos.x+rx*0.14*PL.stepSide,PL.pos.z+rz*0.14*PL.stepSide,PL.yaw);plDustAdd(PL.pos.x,PL.pos.y,PL.pos.z,3,0.8,0.8);}}
-  } else PL.pos.set(R.x,R.y,R.z);
+  } else if(R.on)PL.pos.set(R.x,R.y,R.z);
   plRoverTick(dt);
   const fx0=PL.pos.x,fz0=PL.pos.z;if(Math.max(Math.abs(fx0-PL.nc.x),Math.abs(fz0-PL.nc.z))>48)plRecentre(fx0,fz0);
   if(Math.hypot(fx0,fz0)>30000&&!R.on){ // walked or drove a long way: the ground re-centres under you
@@ -9868,6 +9886,7 @@ function plFrame(dt){
   let pr=null;if(!R.on&&D&&D.want===0&&Math.hypot(PL.pos.x-D.x,PL.pos.z-(D.z+1.2))<4)pr='[ ENTER ]  OPEN';
   else if(!R.on&&sh.state==='waiting'&&sh.obj&&sh.obj.parent&&camera3.position.distanceTo(sh.pos)<90)pr='[ J ]  BOARD';
   plArrowTick(dt);
+  if(MS.st!=='off'&&MS.st!=='home'&&msOn()){if(PL.arrowEl)PL.arrowEl.style.opacity='0';if(MS.prompt)pr=MS.prompt;} // v44
   plPrompt(pr);
   // the camera
   if(R.on&&R.cam==='in'&&R.cock){const u=R.cock.userData;_plV.set(0,u.eyeY,u.eyeZ);R.obj.updateMatrixWorld(true);_plV.applyMatrix4(R.obj.matrixWorld);camera3.position.copy(_plV);
@@ -9878,13 +9897,785 @@ function plFrame(dt){
   else{_plV.set(PL.pos.x,PL.pos.y+PL_EYE,PL.pos.z);PL.grp.localToWorld(_plV);
     camera3.position.copy(_plV);
     camera3.quaternion.copy(PL.gq).multiply(_plQ.setFromEuler(_plE.set(PL.pitch,PL.yaw,0,'YXZ')));}
+  if(msOn())try{msCam();}catch(e){}
   PL.camY=PL.pos.y;plLights(true);
   sfxBedsEnd(dt);
   try{wmFrame(dt);}catch(e){console.warn('[wireman]',e);}
   camera3.updateMatrixWorld();tiles.update();renderScene(dt);
   if(cssRenderer3)cssRenderer3.render(cssScene3,camera3);
+  try{msTvRender();}catch(e){} // v44: the Moon TV
   wmRestore();
 }
+
+// ══════════════════════════════════════════════════════════════════════
+// v44 THE MOON STORY: "Echo Through The Iron Wall". Its own code, apart from everything else: it only runs on foot at
+// Tranquility Base, and only reads the base's ground (PL). Models come from their own Cloudflare worker (moon-assets).
+// Land at Tranquility -> the green entity takes the ship -> the companion narrates -> the plaque -> the dog -> the
+// signal -> the walk (grooves, lights, one behind you, out of the craters) -> they toy with you -> the lane ->
+// silence, the dog's bark, Kaya, the entity strikes -> the screen -> the message -> the green glow and the glider home.
+// If anything here keeps erroring it switches itself off (v40 safety net) and the base carries on as before.
+// ══════════════════════════════════════════════════════════════════════
+const MS_ASSETS='https://moon-assets.internetsux123.workers.dev/';
+const MS_YT='fWX0RC_GT6Q';
+const MS_ROUTE=[[-62,-36],[-40,-120],[40,-230],[150,-340],[260,-450],[340,-540],[392,-602]]; // lander -> the screen (base frame, metres)
+const MS_SCR={x:418,z:-632,W:22,H:12.4,lift:2.6}; // the screen, facing back down the route
+const MS_CLX={x:372,z:-578}; // where the lane closes and the climax happens
+const MS_GLD={x:452,z:-596}; // where the entity sets the glider down
+const MS_SP={ // jelly species: model, height (m), how to stand it up
+  red:{f:'jelly_red',h:13,up:[0.549,0.768,-0.329]},
+  pink:{f:'jelly_pink',h:12},
+  prins:{f:'jelly_prins',h:15},
+  ground:{f:'jelly_ground',h:3.2,wide:1},
+  spiral:{f:'jelly_spiral',h:22}};
+const MS_LOOK={ // a soft glow on top of each jelly's own colours (never painted over)
+  green:{g:0x3cff8a},violet:{g:0x9a6cff},amber:{g:0xffb030},red:{g:0xff4a4a},morph:{g:0x3cff8a,morph:1},plain:{}};
+const MS_EATEN=["Swallowed whole. A trawler net does that to millions of fish every hour.",
+  "Eaten alive. Lobsters get boiled alive. Nobody calls that a horror story.",
+  "You were just a snack to them. That's all a chicken is to most people.",
+  "They didn't even look you in the eye. Neither does anyone ordering nuggets.",
+  "Toyed with, then eaten. Ask any pig what its last day feels like."];
+const MS_CRASH=["Too fast, too steep. The ground doesn't negotiate.",
+  "You came in like a hen thrown into a crate. Wings don't help when nobody slows you down.",
+  "So close to home. Most animals on the trucks never even get that close."];
+const MS={st:'off',t:0,started:false,done:false,grp:null,hold:null,prompt:null,err:0,off:0,q:[],qT:0,pmax:0,s:0,
+  jel:[],dog:null,lady:null,scr:null,gl:null,beam:null,glow:{have:false,on:0,cd:0},ev:{},strikes:0,watched:false,
+  ladyT:120,roamT:0,arrowEl:null,bigEl:null,glowEl:null,vidEl:null,hudEl:null,kaya:null,cache:{},dead:null};
+const _msV=new THREE3.Vector3(),_msV2=new THREE3.Vector3(),_msQ=new THREE3.Quaternion(),_msM=new THREE3.Matrix4();
+function msOn(){return !MS.off&&PL.on&&PL.id==='moon'&&PL.base;}
+function msGnd(x,z){try{return plGroundFull(x,z);}catch(e){return 0;}}
+function msSay(t,force){if(!(msOn()||MGL.on||MS.st==='home'))return;try{window.compSay&&window.compSay({k:'moon',t},true);}catch(e){}} // story lines only on the Moon (or flying home): a late timer after a death never talks in the city
+function msQ(lines,gap){for(const t of lines)MS.q.push({t,gap:gap||0});} // narration, one after another
+function msQTick(dt){MS.qT-=dt;if(MS.qT>0||!MS.q.length)return;const l=MS.q.shift();msSay(l.t);MS.qT=Math.max(4.2,l.t.length*0.068)+(l.gap||0.6);}
+function msQIdle(){return !MS.q.length&&MS.qT<=0;}
+function msSfx(n,vol,x,z,far){const d=(x==null)?0:Math.hypot(x-PL.pos.x,z-PL.pos.z),k=Math.max(0,1-d/(far||90));if(k>0.02)try{sfxPlay(n,(vol==null?0.8:vol)*k);}catch(e){}}
+function msPick(a){return a[Math.floor(Math.random()*a.length)];}
+function msDist(x,z){return Math.hypot(x-PL.pos.x,z-PL.pos.z);}
+function msFwd(){return {x:-Math.sin(PL.yaw),z:-Math.cos(PL.yaw)};}
+function msLooking(x,z,cos){const f=msFwd(),dx=x-PL.pos.x,dz=z-PL.pos.z,d=Math.hypot(dx,dz)||1;return (f.x*dx+f.z*dz)/d>(cos||0.8);}
+// ── models: from the moon-assets worker, lite or ultra like the base's own NASA models
+function msLoad(name,cb){
+  const C=MS.cache[name];if(C){if(C.m)cb(C.m,C.anims);else if(!C.fail)C.wait.push(cb);else cb(null);return;}
+  const E=MS.cache[name]={m:null,anims:null,wait:[cb],fail:false};
+  const L=new GLTFLoader();L.setMeshoptDecoder(MeshoptDecoder);
+  L.load(MS_ASSETS+'models/'+name+(plTier()===2?'_ultra':'_lite')+'.glb',g=>{E.m=g.scene;E.anims=g.animations||[];
+    E.m.traverse(o=>{o.frustumCulled=false;if(o.material)(Array.isArray(o.material)?o.material:[o.material]).forEach(m=>{m.fog=false;});});
+    const w=E.wait;E.wait=[];w.forEach(f=>{try{f(E.m,E.anims);}catch(e){console.warn('[moon story]',e);}});},
+    undefined,e=>{console.warn('[moon story] model',name,e);E.fail=true;const w=E.wait;E.wait=[];w.forEach(f=>{try{f(null);}catch(_){}});});
+}
+function msFit(m,h,up){ // stand it upright, feet (tentacle tips) at y=0, centred, h metres tall
+  const inner=new THREE3.Group();inner.add(m);
+  if(up){_msV.set(up[0],up[1],up[2]).normalize();inner.quaternion.setFromUnitVectors(_msV,_msV2.set(0,1,0));}
+  const mid=new THREE3.Group();mid.add(inner);mid.updateMatrixWorld(true);
+  const bx=new THREE3.Box3().setFromObject(mid),sz=bx.getSize(new THREE3.Vector3()),k=h/Math.max(1e-4,sz.y),c=bx.getCenter(new THREE3.Vector3());
+  mid.scale.setScalar(k);mid.position.set(-c.x*k,-bx.min.y*k,-c.z*k);
+  const w=new THREE3.Group();w.add(mid);return w;
+}
+function msLook(m,L){ // give one jelly its own colour (its own copies of the materials, so the others keep theirs)
+  const mats=[];m.traverse(o=>{if(o.material){o.material=Array.isArray(o.material)?o.material.map(x=>x.clone()):o.material.clone();(Array.isArray(o.material)?o.material:[o.material]).forEach(x=>mats.push(x));}});
+  if(L.g!=null)for(const x of mats){if(x.emissive){x.emissive.setHex(L.g);x.emissiveIntensity=0.22;}} // colour and textures stay as they came
+  return mats;
+}
+// ── the scene pieces live in one group inside the base's ground, so they ride along with it
+function msGroup(){
+  if(!PL.grp)return null;
+  if(!MS.grp){MS.grp=new THREE3.Group();MS.grp.name='moonStory';}
+  if(MS.grp.parent!==PL.grp){PL.grp.add(MS.grp);}
+  return MS.grp;
+}
+function msEls(){
+  if(MS.arrowEl)return;const mk=css=>{const d=document.createElement('div');d.style.cssText=css;document.body.appendChild(d);return d;};
+  MS.arrowEl=mk('position:fixed;top:19%;left:50%;transform:translateX(-50%);z-index:84;pointer-events:none;opacity:0;transition:opacity .8s');
+  MS.arrowEl.innerHTML='<svg width="44" height="44" viewBox="-42 -42 84 84" style="filter:drop-shadow(0 0 9px rgba(80,255,150,.8));transition:transform .08s linear"><polygon points="0,-34 22,18 0,8 -22,18" fill="#5dff9a" stroke="#000" stroke-width="2" stroke-linejoin="round"/></svg>';
+  MS.bigEl=mk('position:fixed;inset:0;display:flex;align-items:center;justify-content:center;z-index:8997;pointer-events:none;opacity:0;transition:opacity 1.2s;font:300 clamp(20px,3.4vw,44px)/1.3 system-ui,sans-serif;letter-spacing:.32em;color:#7dffb0;text-shadow:0 0 18px rgba(60,255,140,.8),0 0 2px #000;text-align:center;padding:0 8vw');
+  MS.glowEl=mk('position:fixed;inset:0;pointer-events:none;z-index:8996;opacity:0;background:radial-gradient(ellipse at center,rgba(0,0,0,0) 45%,rgba(40,255,130,.38) 100%)');
+  MS.flashEl=mk('position:fixed;inset:0;pointer-events:none;z-index:8996;opacity:0;background:#7dffb0');
+  MS.hudEl=mk('position:fixed;right:18px;bottom:18px;z-index:85;pointer-events:none;font:400 11px/1.4 monospace;letter-spacing:.18em;color:#7dffb0;text-shadow:0 1px 3px #000;opacity:0;transition:opacity .6s');
+}
+function msBig(t,ms){msEls();MS.bigEl.textContent=t;MS.bigEl.style.opacity='1';clearTimeout(MS.bigT);MS.bigT=setTimeout(()=>{MS.bigEl.style.opacity='0';},ms||4200);}
+function msFlash(a){msEls();MS.flashEl.style.transition='none';MS.flashEl.style.opacity=String(a||0.85);requestAnimationFrame(()=>{MS.flashEl.style.transition='opacity 1.8s';MS.flashEl.style.opacity='0';});}
+function msArrowTo(x,z,on){
+  msEls();if(!on||MS.vidEl){ // v45: out of the way while the Moon TV plays
+   MS.arrowEl.style.opacity='0';return;}
+  const th=Math.atan2(x-PL.pos.x,-(z-PL.pos.z)),rel=th+PL.yaw;
+  MS.arrowEl.firstChild.style.transform='rotate('+(rel*180/Math.PI).toFixed(1)+'deg)';
+  MS.arrowEl.style.opacity=msDist(x,z)>14?'0.85':'0';
+}
+// ── the route: how far along it you are (metres), and where a distance along it is
+function msRouteLen(){let L=0;for(let i=1;i<MS_ROUTE.length;i++)L+=Math.hypot(MS_ROUTE[i][0]-MS_ROUTE[i-1][0],MS_ROUTE[i][1]-MS_ROUTE[i-1][1]);return L;}
+const MS_RL=msRouteLen();
+function msRouteAt(s){let a=0;for(let i=1;i<MS_ROUTE.length;i++){const A=MS_ROUTE[i-1],B=MS_ROUTE[i],l=Math.hypot(B[0]-A[0],B[1]-A[1]);
+  if(a+l>=s||i===MS_ROUTE.length-1){const k=Math.max(0,Math.min(1,(s-a)/l));return {x:A[0]+(B[0]-A[0])*k,z:A[1]+(B[1]-A[1])*k,dx:(B[0]-A[0])/l,dz:(B[1]-A[1])/l};}a+=l;}}
+function msRouteProj(x,z){let best=1e18,bs=0,bo=0,a=0;for(let i=1;i<MS_ROUTE.length;i++){const A=MS_ROUTE[i-1],B=MS_ROUTE[i],dx=B[0]-A[0],dz=B[1]-A[1],l=Math.hypot(dx,dz);
+  const k=Math.max(0,Math.min(1,((x-A[0])*dx+(z-A[1])*dz)/(l*l))),px=A[0]+dx*k,pz=A[1]+dz*k,d=Math.hypot(x-px,z-pz);
+  if(d<best){best=d;bs=a+l*k;bo=((x-px)*(-dz)+(z-pz)*dx)/l;}a+=l;}return {s:bs,off:bo,d:best};}
+// ══ THE DOG: a Dalmatian, rigged for this game (walk, run, idle, bark, crouch). Barks and growls; the companion translates.
+function msDogMake(x,z){
+  const D=MS.dog={x,z,yaw:0,obj:null,mix:null,acts:{},cur:null,st:'wait',tx:x,tz:z,t:0,barkT:4,said:{}};
+  msLoad('dog',(m,anims)=>{if(!m||MS.dog!==D)return;const g=msGroup();if(!g)return;
+    const w=msFit(m,1.95);D.obj=w;g.add(w);D.mix=new THREE3.AnimationMixer(m);
+    m.traverse(o=>{if(!o.isSkinnedMesh||!o.skeleton)return; // the GPU skins in world space; out here that's ~384,000 km of float error. Skin relative to the dog instead.
+      o.bindMode=THREE3.DetachedBindMode;o.bindMatrix.identity();o.bindMatrixInverse.identity();
+      const sk=o.skeleton,inv=new THREE3.Matrix4(),tmp=new THREE3.Matrix4(),one=new THREE3.Matrix4();
+      sk.update=function(){inv.copy(o.matrixWorld).invert();const b=this.bones,bi=this.boneInverses,bm=this.boneMatrices;
+        for(let i=0;i<b.length;i++){tmp.multiplyMatrices(inv,b[i]?b[i].matrixWorld:one).multiply(bi[i]);tmp.toArray(bm,i*16);}
+        if(this.boneTexture)this.boneTexture.needsUpdate=true;};});
+    for(const a of (anims||[])){const ac=D.mix.clipAction(a);if(a.name==='bark'||a.name==='crouch'){ac.setLoop(THREE3.LoopOnce,1);ac.clampWhenFinished=true;}D.acts[a.name]=ac;}
+    msDogAnim('idle');});
+}
+function msDogAnim(n){const D=MS.dog;if(!D||!D.mix)return;const a=D.acts[n];if(!a||D.cur===n&&n!=='bark')return;
+  const old=D.cur?D.acts[D.cur]:null;a.reset();a.setEffectiveWeight(1);a.play();if(old&&old!==a)a.crossFadeFrom(old,0.25,false);D.cur=n;
+  if(n==='bark'){clearTimeout(D.bt);D.bt=setTimeout(()=>{if(MS.dog===D&&D.cur==='bark'){D.cur=null;msDogAnim(D.st==='go'?'walk':'idle');}},850);}}
+function msBark(kind){const D=MS.dog;if(!D)return;const n=kind==='growl'?msPick(['doggrowl1','doggrowl2']):kind==='angry'?'dogangry':kind==='talk'?msPick(['dogtalk1','dogtalk2','dogtalk3','dogtalk4','dogtalk5']):kind==='howl'?msPick(['doghowl1','doghowl2']):kind==='burst'?'dogbarks':msPick(['dogbark1','dogbark2','dogbark3','dogbark4','dogbark5']);
+  msSfx(n,kind==='howl'?0.9:0.85,D.x,D.z,140);if(kind!=='growl'&&kind!=='talk')msDogAnim('bark');setTimeout(()=>{try{msDogSay();}catch(e){}},1300);}
+// v45: the companion translates the dog. After a bark, if nobody's talking: one line, 40 s apart, none repeated till all 40 are used.
+const MS_DOGSAYS=["He says pigs are smarter than him. He's not being modest. Pigs learned to play video games with a joystick. He just wants you to know who ends up on the plate.", "Bark one: pigs beat him at mirrors. Bark two: they still go in the gas. Bark three: he doesn't get it either.", "He says the only difference between him and a pig is which one you were told to love.", "That one was 'not your slave' again. I don't think he's ever going to stop saying it.", "He says a cow has a best friend too. They split them up at the sale yard and she calls for days.", "He wants to know why he's a 'good boy' and a chicken is 'nuggets'.", "He says sentience isn't a theory. It's the thing you feel when someone hurts you.", "He says the abattoir doesn't check IQ. Smart, slow, cute, ugly. It takes everyone.", "That growl was about the word 'livestock'. He says nobody's stock. Just living.", "He says up here you're the animal. Get used to how it feels.", "He says fish scream too. You just can't hear it underwater.", "He says a mother hen's heart races when her chick is scared. Someone measured it. Then they kept taking her eggs.", "He says it was humans who decided which animals feel things. Convenient.", "That bark meant 'faster'. Or 'stop staring at the craters'. Honestly, could be both.", "He says the jellies think you're too simple to suffer. He's heard that one before. About him.", "He says he was bred for a job too. Fire dog. Spots so you'd see him in the smoke. Someone always decides what you're for.", "He says you don't have to be smart to not deserve eating. You just have to not want to die.", "He says Earth has a word for him: pet. And a word for the pig: pork. He wants to know who's doing the naming.", "Short bark. He says vegan isn't a diet. It's leaving them alone.", "He growled at 'humane'. He says there's no nice way to do it to someone who doesn't want it.", "He says the scariest thing about the jellies isn't the teeth. It's how calm they are about it.", "He says the iron wall is the abattoir wall. Built so you never hear through it. The song is what leaks out.", "He says don't feel sorry for him. Feel sorry for the ones nobody named.", "That was a happy bark. He says pigs wag their tails too. Nobody films it.", "He says cows jump and run when they're let out in spring. He says that's the only good day some of them get.", "He says the jellies' hands smell like the trucks. Same fear.", "He says every animal on that truck had a heartbeat like yours. Faster, actually.", "He says milk is for calves. He's never once asked a cow for hers.", "He says 'free range' just means a bigger room before the same door.", "He says the jellies have a word for you too. It isn't your name.", "He sniffed you. He says you smell like someone who's starting to get it.", "He says the lane isn't scary because it's narrow. It's scary because everyone in front of you went quiet.", "He says sheep remember fifty faces for two years. They'll remember the shearer's too.", "He says chickens can count. Nobody counts them. Billions a year.", "He says he doesn't want your pity. He wants you to stop paying for it.", "That bark was a laugh. You were about to say 'but plants'. He's heard that one too.", "He says the cage doesn't care what you did. It's enough that you were born the wrong animal.", "He says if aliens did this to dogs, Earth would call it a war crime.", "He says the Moon's quiet. The sheds aren't. All night, every night.", "He says a cow carries her calf nine months, same as a person. Then they take him in a day or two."];
+function msDogSay(){const D=MS.dog;if(!D||!msOn()||MS.vidEl||['taken','numbers','plaque','dog','climax','message'].indexOf(MS.st)>=0)return; // not over the climax or the message
+  const now=performance.now();if(now-(MS.dsT||0)<40000||!msQIdle())return;
+  if(!MS.dsDeck||!MS.dsDeck.length){const a=MS_DOGSAYS.slice();for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));const t=a[i];a[i]=a[j];a[j]=t;}MS.dsDeck=a;}
+  MS.dsT=now;msQ([MS.dsDeck.pop()]);}
+function msDogTick(dt){
+  const D=MS.dog;if(!D)return;D.t+=dt;if(D.mix)D.mix.update(dt);
+  if(!MS.vidEl&&['taken','numbers','plaque','dog'].indexOf(MS.st)<0&&msDist(D.x,D.z)<60){D.selfT=(D.selfT===undefined?30+Math.random()*30:D.selfT)-dt;if(D.selfT<=0){D.selfT=30+Math.random()*30;msBark();}} // v45: he barks on his own every 30–60 s
+  const pd=msDist(D.x,D.z);
+  if(D.st==='guide'){ // walk the route ahead of you; wait (and bark) when you fall behind
+    const pr=msRouteProj(PL.pos.x,PL.pos.z),dp=msRouteProj(D.x,D.z);
+    const want=Math.min(MS_RL,pr.s+14),go=dp.s<want-1&&pd<34;
+    if(go){const T=msRouteAt(Math.min(MS_RL,dp.s+6));D.tx=T.x;D.tz=T.z;msDogMove(dt,2.7);msDogAnim('walk');}
+    else{msDogFace(PL.pos.x,PL.pos.z,dt);msDogAnim('idle');D.barkT-=dt;if(pd>30&&D.barkT<=0){D.barkT=7+Math.random()*5;msBark();}}
+  } else if(D.st==='go'){if(msDogMove(dt,D.spd||3)<0.8){D.st='wait';msDogAnim('idle');}else msDogAnim(D.spd>4?'run':'walk');}
+  else if(D.st==='side'){ // stands beside you, facing out
+    D.tx=PL.pos.x+1.6;D.tz=PL.pos.z+0.4;if(msDogMove(dt,4)<0.5){msDogFace(D.fx==null?PL.pos.x:D.fx,D.fz==null?PL.pos.z-10:D.fz,dt);if(D.cur!=='bark')msDogAnim('idle');}else msDogAnim('run');}
+  else if(D.st==='follow'){D.tx=PL.pos.x+2.2;D.tz=PL.pos.z+2.2;if(pd>5){msDogMove(dt,pd>14?6:3.2);msDogAnim(pd>14?'run':'walk');}else{msDogFace(PL.pos.x,PL.pos.z,dt);if(D.cur!=='bark')msDogAnim('idle');}}
+  else{msDogFace(PL.pos.x,PL.pos.z,dt);if(D.cur!=='bark')msDogAnim('idle');}
+  if(D.obj){D.obj.position.set(D.x,msGnd(D.x,D.z),D.z);D.obj.rotation.y=D.yaw;}
+}
+function msDogMove(dt,spd){const D=MS.dog,dx=D.tx-D.x,dz=D.tz-D.z,d=Math.hypot(dx,dz);if(d>0.05){const s=Math.min(d,spd*dt);D.x+=dx/d*s;D.z+=dz/d*s;D.yaw=Math.atan2(dx,dz);}return d;}
+function msDogFace(x,z,dt){const D=MS.dog,a=Math.atan2(x-D.x,z-D.z);let d=a-D.yaw;d=Math.atan2(Math.sin(d),Math.cos(d));D.yaw+=d*Math.min(1,dt*3);}
+// ══ THE MOON JELLIES: walk on their tentacle tips (no air to float in), silent until they're on you.
+function msJelly(sp,look,x,z,st){
+  const S=MS_SP[sp],J={sp,look,x,z,y:0,lift:0,st:st||'lurk',t:0,h:S.h,yaw:Math.random()*6.28,obj:null,mats:null,ph:Math.random()*6.28,
+    tx:x,tz:z,spd:3,vx:0,vy:0,vz:0,spin:0,alive:true,vis:st==='hide'?0:1,fade:1};
+  MS.jel.push(J);
+  msLoad(S.f,m=>{if(!m||!J.alive)return;const g=msGroup();if(!g)return;const c=m.clone(true);const L=MS_LOOK[look]||{};J.mats=msLook(c,L);J.obj=msFit(c,S.h,S.up);
+    if(L.g!=null){J.halo=new THREE3.Sprite(new THREE3.SpriteMaterial({map:ssDotTex(),color:L.g,transparent:true,opacity:0.22,depthWrite:false,blending:THREE3.AdditiveBlending,fog:false}));
+      const r=S.h*(S.wide?1.6:0.75);J.halo.scale.set(r,r,1);J.halo.position.y=S.h*(S.wide?0.4:0.78);J.obj.add(J.halo);}
+    g.add(J.obj);msJPlace(J);});
+  return J;
+}
+function msJRemove(J){J.alive=false;if(J.obj&&J.obj.parent)J.obj.parent.remove(J.obj);J.obj=null;const i=MS.jel.indexOf(J);if(i>=0)MS.jel.splice(i,1);}
+function msJPlace(J){
+  if(!J.obj)return;const T=performance.now()/1000,p=Math.sin(T*1.7+J.ph);
+  J.y=msGnd(J.x,J.z)+J.lift+(MS_SP[J.sp].wide?0:0.35*p);
+  J.obj.position.set(J.x,J.y,J.z);J.obj.rotation.set(0,J.yaw,0);
+  if(J.spin){J.obj.rotation.x=J.t*J.spin;J.obj.rotation.z=J.t*J.spin*0.6;}
+  const k=1+0.05*p;J.obj.scale.set(k,1-0.035*p,k); // the bell breathes
+  J.obj.visible=J.vis>0.01;
+  if(J.mats&&(J.look==='morph'||J.fade<1||J.flick)){const h=(T*0.05+J.ph)%1;
+    for(const m of J.mats){if(J.look==='morph'&&m.emissive){m.emissive.setHSL(0.28+0.62*h,0.9,0.5);m.emissiveIntensity=0.22;} // only the glow shifts colour
+      if(J.fade<1||J.flick){m.transparent=true;m.opacity=J.fade*(J.flick?0.4+0.6*Math.random():1);}}
+    if(J.halo&&J.look==='morph')J.halo.material.color.setHSL(0.28+0.62*h,0.9,0.55);}
+  if(J.halo)J.halo.material.opacity=0.22*J.fade*(0.8+0.2*p);
+}
+function msJTick(J,dt){
+  J.t+=dt;const pd=msDist(J.x,J.z);
+  const mv=(tx,tz,spd)=>{const dx=tx-J.x,dz=tz-J.z,d=Math.hypot(dx,dz);if(d>0.05){const s=Math.min(d,spd*dt);J.x+=dx/d*s;J.z+=dz/d*s;J.yaw=Math.atan2(dx,dz);}return d;};
+  switch(J.st){
+    case 'hide':J.vis=0;break;
+    case 'rise':J.vis=1;{const k=Math.max(0,Math.min(1,J.t/6));J.lift=-J.h*(1-k*k*(3-2*k));if(k>=1){J.lift=0;J.st='lurk';}}break;
+    case 'lurk':J.vis=1;break;
+    case 'goto':J.vis=1;if(mv(J.tx,J.tz,J.spd)<0.6)J.st='lurk';break;
+    case 'stalk':{J.vis=1;const a=J.ang||0,D=J.keep||22,tx=PL.pos.x+Math.sin(a)*D,tz=PL.pos.z+Math.cos(a)*D;mv(tx,tz,Math.max(2,Math.min(7,Math.hypot(tx-J.x,tz-J.z)*0.4)));J.ang=a+dt*(J.orbit||0.05);}break;
+    case 'flee':{J.vis=1;const dx=J.x-PL.pos.x,dz=J.z-PL.pos.z,d=Math.hypot(dx,dz)||1;J.x+=dx/d*J.spd*dt;J.z+=dz/d*J.spd*dt;J.yaw=Math.atan2(dx,dz);J.flick=MS.glow.on>0?1:0;
+      if(J.t>(J.dur||4)){J.flick=0;if(J.after==='sink'){J.st='sink';J.t=0;}else{J.st=J.after||'roam';J.t=0;}}}break;
+    case 'sink':{const k=Math.min(1,J.t/4);J.lift=-J.h*k;if(k>=1)msJRemove(J);}break;
+    case 'launch':{J.vy+=-1.62*dt;J.lift+=J.vy*dt;J.x+=J.vx*dt;J.z+=J.vz*dt;J.fade=Math.max(0,1-J.t/9);if(J.t>9)msJRemove(J);}break;
+    case 'roam':{J.vis=1;J.wT=(J.wT||0)-dt;if(J.wT<=0){J.wT=6+Math.random()*8;const a=Math.random()*6.28,r=60+Math.random()*120;J.tx=PL.pos.x+Math.sin(a)*r;J.tz=PL.pos.z+Math.cos(a)*r;}
+      mv(J.tx,J.tz,2.2);J.hT=(J.hT==null?25+Math.random()*20:J.hT)-dt;if(J.hT<=0&&MS.glow.on<=0){J.st='hunt';J.t=0;J.warned=false;}}break;
+    case 'hunt':{J.vis=1;mv(PL.pos.x,PL.pos.z,4.6);
+      if(!J.warned&&pd<32){J.warned=true;msSay(msPick(["One of the ones that got away is coming for you. G, Earthling!","Behind you. One of them's back. Glow, or run!","It's hunting you. Press G!"]));msBark('angry');}
+      if(MS.glow.on>0&&pd<34){msJScare(J);break;}
+      if(pd<2.6&&!MS.hold&&!MS.dead)msEaten(J);
+      if(J.t>40){J.st='roam';J.hT=30+Math.random()*30;}}break;
+    case 'carry':break;
+  }
+  if(MS.glow.on>0&&pd<30&&['stalk','lurk','goto','roam','lane','herd'].includes(J.st)&&!J.story){msJScare(J);}
+  msJPlace(J);
+}
+function msJScare(J){J.st='flee';J.t=0;J.spd=11;J.dur=3.5+Math.random()*2;J.after=J.roamer?'roam':(J.after||'lurk');if(J.roamer)J.hT=20+Math.random()*25;msSfx('jellyscream',0.6,J.x,J.z,45);}
+// ══ THE JELLY LADY: made of glowing dots. She turns up now and then, watches, and dissolves. Never attacks.
+function msLadyTick(dt){
+  if(!['walk','toy','lane','screen','free'].includes(MS.st))return;
+  const L=MS.lady;
+  if(!L){MS.ladyT-=dt;if(MS.ladyT>0)return;MS.ladyT=100+Math.random()*100;
+    const f=msFwd(),a=Math.atan2(f.x,f.z)+(Math.random()-0.5)*1.6,r=45+Math.random()*25;
+    const N=MS.lady={x:PL.pos.x+Math.sin(a)*r,z:PL.pos.z+Math.cos(a)*r,t:0,dur:16+Math.random()*10,obj:null,mats:[],drift:(Math.random()-0.5)*0.8};
+    msLoad('jelly_lady',m=>{if(!m||MS.lady!==N)return;const g=msGroup();if(!g)return;const c=m.clone(true);
+      c.traverse(o=>{if(o.isPoints){o.material=new THREE3.PointsMaterial({color:new THREE3.Color().setHSL(0.36+Math.random()*0.55,0.8,0.7),size:0.16,sizeAttenuation:true,transparent:true,opacity:0,blending:THREE3.AdditiveBlending,depthWrite:false,fog:false});N.mats.push(o.material);}});
+      N.obj=msFit(c,17);g.add(N.obj);});
+    msSfx(msPick(['ladysong1','ladysong2','ladysong3']),0.5);
+    if(!MS.ev.lady1){MS.ev.lady1=1;setTimeout(()=>msSay("Earthling… don't move. She's watching."),2500);}
+    else if(Math.random()<0.5&&msQIdle())setTimeout(()=>msSay(msPick(["She's back. Just watching us.","Is she one of them? She doesn't feel like one of them.","Every time she comes, the others keep their distance.","Don't look away from her. I don't think she wants to hurt us."])),2000);
+    return;}
+  L.t+=dt;L.x+=L.drift*dt;const fi=Math.min(1,L.t/3),fo=Math.max(0,1-(L.t-L.dur)/3),k=Math.min(fi,fo);
+  for(const m of L.mats){m.opacity=0.55*k;m.size=0.16*(1+0.6*(1-k))*(1+0.08*Math.sin(L.t*2.3));}
+  if(L.obj){L.obj.position.set(L.x,msGnd(L.x,L.z)+1.5+0.6*Math.sin(L.t*0.7),L.z);L.obj.rotation.y=Math.atan2(PL.pos.x-L.x,PL.pos.z-L.z);L.obj.scale.setScalar(1+0.25*(1-k));}
+  if(L.t>L.dur+3){if(L.obj&&L.obj.parent)L.obj.parent.remove(L.obj);MS.lady=null;}
+}
+// ══ GRABS, THROWS AND BEING EATEN: while one of these runs, your feet are not your own
+function msThrow(vx,vy,vz){MS.hold={mode:'fly',vx,vy,vz,t:0};PL.ground=false;}
+function msHoldTick(dt){
+  const H=MS.hold;if(!H)return;H.t+=dt;
+  if(H.mode==='carry'){const J=H.j;if(!J||!J.alive){MS.hold=null;return;}
+    const k=Math.min(1,H.t/1.2);PL.pos.x+=(J.x-PL.pos.x)*Math.min(1,dt*5);PL.pos.z+=(J.z-PL.pos.z)*Math.min(1,dt*5);
+    PL.pos.y=msGnd(PL.pos.x,PL.pos.z)+k*(J.h*0.42)+0.25*Math.sin(H.t*13)*k;PL.pitch+=(0.5-PL.pitch)*Math.min(1,dt*2)*0.3;
+    if(H.t>=(H.dur||2.4)){const T=H.to;let tx=T?T.x:PL.pos.x+Math.sin(J.yaw)*12,tz=T?T.z:PL.pos.z+Math.cos(J.yaw)*12;
+      const dx=tx-PL.pos.x,dz=tz-PL.pos.z,d=Math.hypot(dx,dz)||1,tf=3.2;msThrow(dx/tf,4.2,dz/tf);MS.hold.to=H.to;msSfx('jellyslime',0.7,J.x,J.z,40);J.st='lurk';}
+  } else if(H.mode==='fly'){
+    H.vy-=1.62*dt;PL.pos.x+=H.vx*dt;PL.pos.y+=H.vy*dt;PL.pos.z+=H.vz*dt;
+    const T=H.to;if(T&&T.alive&&H.t>0.6&&Math.hypot(PL.pos.x-T.x,PL.pos.z-T.z)<3.6){msCatch(T);return;} // caught, like a ball
+    const gy=msGnd(PL.pos.x,PL.pos.z);if(PL.pos.y<=gy&&H.vy<0){PL.pos.y=gy;PL.ground=true;PL.vy=0;MS.hold=null;try{plDustAdd(PL.pos.x,gy,PL.pos.z,24,1.6,1.4);sfxPlay('bodydrop',0.5);}catch(e){}}
+  } else if(H.mode==='lock'){ /* held still (the climax ring, watching) */ }
+}
+function msGrab(J,to,dur){if(MS.hold&&MS.hold.mode==='carry')return;J.st='carry';MS.hold={mode:'carry',j:J,t:0,to,dur:dur||2.4};msSfx('jellyslime',0.85,J.x,J.z,40);try{sfxPlay('scream',0.35);}catch(e){}}
+function msCatch(J){J.st='carry';MS.hold={mode:'carry',j:J,t:0.8,to:MS.ball&&MS.ball.n>0?(J===MS.ball.a?MS.ball.b:MS.ball.a):null,dur:2.2};if(MS.ball){MS.ball.n--;if(MS.ball.n<=0)MS.hold.to=null;}msSfx('jellyslime',0.8,J.x,J.z,40);}
+function msPushBack(J,cx,cz,up){const dx=cx-PL.pos.x,dz=cz-PL.pos.z,d=Math.hypot(dx,dz)||1;msThrow(dx/d*5.5,up||3.4,dz/d*5.5);msSfx('jellyslime',0.75,J.x,J.z,40);}
+function msEaten(J){
+  if(MS.dead)return;MS.dead={j:J,t:0,p0:PL.pos.clone()};MS.hold={mode:'lock',t:0};J.st='carry';
+  msSfx('jellysnarl',0.9);try{sfxPlay('fallscream',0.8);}catch(e){}
+}
+function msDeadTick(dt){
+  const D=MS.dead;if(!D)return;D.t+=dt;const J=D.j,k=Math.min(1,D.t/1.8),e=k*k*(3-2*k);
+  if(J){PL.pos.x=D.p0.x+(J.x-D.p0.x)*e;PL.pos.z=D.p0.z+(J.z-D.p0.z)*e;PL.pos.y=D.p0.y+(J.y+J.h*0.72-D.p0.y)*e;PL.pitch+=(1.2-PL.pitch)*Math.min(1,dt*3);}
+  if(D.t>1.8&&!D.done){D.done=1;try{sfxPlay('jellyeat',1);sfxBreak();}catch(e){}
+    const was=MN.dead;try{mnDie('EATEN',MS_EATEN,false);}catch(e){}MN.dead=was;MS.st='dead';msHud(null);msArrowTo(0,0,false);if(MS.kaya)try{MS.kaya.pause();}catch(e){}}
+}
+// ══ THE GREEN GLOW: given by the entity after the video. G: 30 s of green, they scatter. 60 s to recharge.
+function msGlowTick(dt){
+  const G=MS.glow;if(!G.have)return;
+  if(G.on>0){G.on-=dt;if(G.on<=0){G.on=0;G.cd=60;msSay(msPick(["The glow's gone. Sixty seconds till it's back.","That's it, the green's out. Stay close to the dog."]));}}
+  else if(G.cd>0){G.cd-=dt;if(G.cd<=0){G.cd=0;try{toastEv('GREEN GLOW READY — G');}catch(e){}}}
+  const on=G.on>0;msEls();MS.glowEl.style.opacity=on?String(0.55+0.15*Math.sin(performance.now()/180)):'0';
+  try{if(WM.man&&WM.man.mat){WM.man.mat.color.setHex(on?0x5dff9a:0x6fd8ff);if(on)WM.man.mat.opacity=Math.max(WM.man.mat.opacity,0.55);}}catch(e){}
+  msHud(on?'GREEN GLOW  '+Math.ceil(G.on)+' s':G.cd>0?'GLOW RECHARGING  '+Math.ceil(G.cd)+' s':'GREEN GLOW READY  [ G ]');
+}
+function msHud(t){msEls();if(!t){MS.hudEl.style.opacity='0';return;}if(MS.hudEl.textContent!==t)MS.hudEl.textContent=t;MS.hudEl.style.opacity='1';}
+// ══ THE SCREEN: glows like a beacon from a long way off. V opens the video over the view (no 3D page this far out).
+function msScreenMake(){
+  if(MS.scr)return;const g=msGroup();if(!g)return;
+  const cv=document.createElement('canvas');cv.width=1024;cv.height=576;const c=cv.getContext('2d');
+  c.fillStyle='#000';c.fillRect(0,0,1024,576);const gr=c.createRadialGradient(512,288,40,512,288,560);gr.addColorStop(0,'#0a3a1c');gr.addColorStop(1,'#000');c.fillStyle=gr;c.fillRect(0,0,1024,576);
+  c.fillStyle='#7dffb0';c.font='120px monospace';c.textAlign='center';c.fillText('▶',512,250);
+  c.font='bold 54px monospace';c.fillText('ECHO THROUGH THE IRON WALL',512,360);c.font='28px monospace';c.globalAlpha=0.8;c.fillText('EARTHLING OFFICIAL · PRESS V',512,420);
+  const tex=new THREE3.CanvasTexture(cv);
+  const S=MS_SCR,grp=new THREE3.Group(),gy=msGnd(S.x,S.z);
+  const face=new THREE3.Mesh(new THREE3.PlaneGeometry(S.W,S.H),new THREE3.MeshBasicMaterial({color:0x050806,fog:false}));msTvBuild();
+  const back=new THREE3.Mesh(new THREE3.BoxGeometry(S.W+0.8,S.H+0.8,0.5),new THREE3.MeshStandardMaterial({color:0x101412,metalness:0.6,roughness:0.5,fog:false}));back.position.z=-0.3;
+  const legM=new THREE3.MeshStandardMaterial({color:0x22302a,metalness:0.5,roughness:0.6,fog:false});
+  for(const sx of [-S.W*0.35,S.W*0.35]){const l=new THREE3.Mesh(new THREE3.BoxGeometry(0.5,S.lift+0.6,0.5),legM);l.position.set(sx,-(S.H/2)-(S.lift)/2,-0.3);grp.add(l);}
+  const halo=new THREE3.Sprite(new THREE3.SpriteMaterial({map:ssDotTex(),color:0x5dff9a,transparent:true,opacity:0.55,depthWrite:false,blending:THREE3.AdditiveBlending,fog:false}));halo.scale.set(S.W*2.6,S.W*2.6,1);halo.position.z=-1.2;
+  grp.add(back,face,halo);grp.position.set(S.x,gy+S.lift+S.H/2,S.z);
+  const r=MS_ROUTE[MS_ROUTE.length-1];grp.rotation.y=Math.atan2(r[0]-S.x,r[1]-S.z);
+  g.add(grp);MS.scr={grp,face,halo,tex};
+}
+// ── THE MOON TV: built like the Earth TVs (a YouTube player in the world, V to play), drawn camera-relative like the
+// shuttle's cargo-bay TVs, so the Moon's 384,000 km from the world's centre can't shake it apart.
+let msTvR=null,msTvScene=null,msTvCam=null,msTv=null;
+const _msTvQ=new THREE3.Quaternion(),_msTvP=new THREE3.Vector3(),_msTvF=new THREE3.Vector3();
+function msTvBuild(){
+  if(msTvR||!cssRenderer3)return;
+  msTvR=new CSS3DRenderer();msTvR.setSize(innerWidth,innerHeight);
+  msTvR.domElement.style.cssText='position:absolute;top:0;left:0;z-index:2;pointer-events:none;display:none;';
+  cssRenderer3.domElement.parentNode.insertBefore(msTvR.domElement,cssRenderer3.domElement.nextSibling);
+  msTvScene=new THREE3.Scene();msTvCam=new THREE3.PerspectiveCamera();
+  const wrap=document.createElement('div');
+  wrap.style.cssText='position:relative;width:1280px;height:720px;background:#000;overflow:hidden;pointer-events:none;';
+  const ov=document.createElement('div');
+  ov.style.cssText='position:absolute;left:0;top:0;width:1280px;height:720px;display:flex;flex-direction:column;align-items:center;justify-content:center;background:radial-gradient(ellipse at center,#0a2a16 0%,#000 75%);color:#e8eef5;font-family:monospace;text-align:center;';
+  ov.innerHTML='<div style="font-size:150px;line-height:1;color:#7dffb0">▶</div><div style="font-size:72px;font-weight:700;letter-spacing:8px;margin-top:20px;color:#7dffb0">ECHO THROUGH THE IRON WALL</div><div style="font-size:38px;letter-spacing:8px;margin-top:22px;color:#b8ffd6;opacity:.85">EARTHLING OFFICIAL · PRESS [ V ]</div>';
+  wrap.appendChild(ov);
+  const obj=new CSS3DObject(wrap);obj.scale.set(MS_SCR.W/1280,MS_SCR.H/720,1);msTvScene.add(obj);
+  msTv={wrap,ov,obj,ifr:null};
+}
+function msVideoOpen(){ // V at the screen: play it, right there on the Moon
+  msTvBuild();if(!msTv||MS.vidEl)return;
+  msTv.ov.style.display='none';
+  const ifr=document.createElement('iframe');
+  ifr.allow='autoplay; encrypted-media; picture-in-picture; fullscreen';ifr.referrerPolicy='strict-origin-when-cross-origin';ifr.setAttribute('allowfullscreen','');
+  ifr.style.cssText='position:absolute;left:0;top:0;width:1280px;height:720px;border:0;pointer-events:auto;background:#000;'; // Esc frees the mouse, then the YouTube buttons work
+  ifr.src='https://www.youtube.com/embed/'+MS_YT+'?autoplay=1&rel=0&modestbranding=1&playsinline=1&fs=1&vq=hd720&enablejsapi=1&origin='+encodeURIComponent(location.origin);
+  ifr.addEventListener('load',()=>{const ping=()=>{try{ifr.contentWindow.postMessage(JSON.stringify({event:'listening',id:1,channel:'widget'}),'*');}catch(e){}};ping();setTimeout(ping,1500);setTimeout(ping,4000);});
+  msTv.wrap.appendChild(ifr);msTv.ifr=ifr;MS.vidEl=ifr;MS.vid={t:0,cur:0,dur:0,info:false};
+  if(MS.kaya)try{MS.kaya.pause();}catch(e){}
+  try{toastEv('NOW PLAYING — ECHO THROUGH THE IRON WALL · V TO STOP · ESC FREES THE MOUSE');}catch(e){}
+}
+function msVideoClose(){ // V again (or walking away): stop it; counts as watched if you saw nearly all of it
+  if(!MS.vidEl)return;
+  if(msTv&&msTv.ifr){try{msTv.ifr.src='about:blank';msTv.wrap.removeChild(msTv.ifr);}catch(e){}msTv.ifr=null;}
+  if(msTv)msTv.ov.style.display='flex';MS.vidEl=null;
+  const V=MS.vid;if(V&&!MS.watched&&((V.dur>0&&V.cur>=V.dur*0.85)||(!V.info&&V.t>200)))msWatched();}
+function msTvRender(){ // right after the base's own CSS layer draws
+  if(!msTvR)return;
+  const S=MS.scr,show=msOn()&&S&&S.grp&&S.grp.parent;
+  if(!show){if(msTvR.domElement.style.display!=='none')msTvR.domElement.style.display='none';if(MS.vidEl)msVideoClose();return;}
+  S.grp.updateMatrixWorld(true);S.grp.getWorldQuaternion(_msTvQ);
+  _msTvP.set(0,0,0.06);S.grp.localToWorld(_msTvP);_msTvP.sub(camera3.position); // camera-relative: small numbers, steady picture
+  const fwd=_msTvF.set(0,0,-1).applyQuaternion(camera3.quaternion);
+  const vis=_msTvP.dot(fwd)>=0.05&&_msTvP.length()<4000;msTv.obj.visible=vis;
+  if(MS.vidEl&&_msTvP.length()>400)msVideoClose(); // walked off: it stops, like the Earth TVs
+  if(!vis){msTvR.domElement.style.display='none';return;}
+  msTv.obj.position.copy(_msTvP);msTv.obj.quaternion.copy(_msTvQ);
+  msTvR.domElement.style.display='block';
+  if(msTvR.domElement.style.width!==innerWidth+'px')msTvR.setSize(innerWidth,innerHeight);
+  msTvCam.fov=camera3.fov;msTvCam.aspect=camera3.aspect;msTvCam.near=camera3.near;msTvCam.far=camera3.far;msTvCam.updateProjectionMatrix();
+  msTvCam.position.set(0,0,0);msTvCam.quaternion.copy(camera3.quaternion);msTvCam.updateMatrixWorld(true);
+  msTvScene.updateMatrixWorld(true);msTvR.render(msTvScene,msTvCam);
+}
+function msWatched(){if(MS.watched)return;MS.watched=true;if(MS.st==='screen'){MS.st='message';MS.t=0;}}
+window.addEventListener('message',e=>{try{if(!MS.vidEl||!/youtube/.test(e.origin||''))return;const d=typeof e.data==='string'?JSON.parse(e.data):e.data;if(!d||!MS.vid)return;
+  if(d.event==='onStateChange'&&d.info===0){msWatched();setTimeout(msVideoClose,1500);}
+  if(d.event==='infoDelivery'&&d.info){MS.vid.info=true;if(d.info.currentTime!=null)MS.vid.cur=d.info.currentTime;if(d.info.duration)MS.vid.dur=d.info.duration;if(d.info.playerState===0){msWatched();setTimeout(msVideoClose,1500);}}
+}catch(_){}});
+// ══ THE GLIDER: set down by the entity after the message. ENTER beside it: you're lifted, flung home, and fly it down.
+function msGliderMake(){
+  if(MS.gl)return;const N=MS.gl={x:MS_GLD.x,z:MS_GLD.z,obj:null,t:0,down:false};
+  msLoad('glider',m=>{if(!m||MS.gl!==N)return;const g=msGroup();if(!g)return;const c=m.clone(true);
+    const w=new THREE3.Group();const mid=new THREE3.Group();mid.add(c);mid.updateMatrixWorld(true);const bx=new THREE3.Box3().setFromObject(mid);mid.position.y=-bx.min.y;w.add(mid);
+    w.rotation.y=Math.atan2(MS_ROUTE[0][0]-N.x,MS_ROUTE[0][1]-N.z)-Math.PI/2;N.obj=w;g.add(w);});
+}
+function msGliderTick(dt){const N=MS.gl;if(!N||!N.obj)return;N.t+=dt;const k=Math.min(1,N.t/8),e=k*k*(3-2*k);
+  N.obj.position.set(N.x,msGnd(N.x,N.z)+60*(1-e),N.z);if(k>=1&&!N.down){N.down=true;try{plDustAdd(N.x,msGnd(N.x,N.z),N.z,40,2,1.2);}catch(e){}}}
+// ══ THE ENTITY'S LIGHT: a green column (taking the ship, setting the glider down) and the strike rings
+function msBeam(x,z,on){
+  const g=msGroup();if(!g)return;
+  if(!MS.beam){const m=new THREE3.Mesh(new THREE3.CylinderGeometry(9,11,900,40,1,true),new THREE3.MeshBasicMaterial({color:0x5dff9a,transparent:true,opacity:0,blending:THREE3.AdditiveBlending,depthWrite:false,side:THREE3.DoubleSide,fog:false}));MS.beam=m;g.add(m);}
+  if(MS.beam.parent!==g)g.add(MS.beam);
+  MS.beam.userData.want=on?1:0;if(x!=null){MS.beam.position.set(x,msGnd(x,z)+450,z);}
+}
+function msBeamTick(dt){const B=MS.beam;if(!B)return;const m=B.material,w=(B.userData.want||0)*(0.26+0.08*Math.sin(performance.now()/140));m.opacity+=(w-m.opacity)*Math.min(1,dt*1.5);B.visible=m.opacity>0.005;B.rotation.y+=dt*0.4;}
+function msRings(x,z){const g=msGroup();if(!g)return;MS.rings=MS.rings||[];
+  for(let i=0;i<4;i++){const m=new THREE3.Mesh(new THREE3.RingGeometry(0.9,1,96),new THREE3.MeshBasicMaterial({color:0x7dffb0,transparent:true,opacity:0.9,blending:THREE3.AdditiveBlending,depthWrite:false,side:THREE3.DoubleSide,fog:false}));
+    m.rotation.x=-Math.PI/2;m.position.set(x,msGnd(x,z)+0.6,z);m.userData={t:-i*0.35};g.add(m);MS.rings.push(m);}}
+function msRingsTick(dt){if(!MS.rings)return;for(const m of MS.rings.slice()){m.userData.t+=dt;const t=m.userData.t;if(t<0){m.visible=false;continue;}m.visible=true;const r=2+t*34;m.scale.set(r,r,r);m.material.opacity=Math.max(0,0.9-t*0.35);
+  if(t>2.6){m.parent&&m.parent.remove(m);MS.rings.splice(MS.rings.indexOf(m),1);}}}
+// ══ TAKING THE SHIP: the green light finds it, lifts it, turns it, and it's gone
+function msShipTick(dt){
+  const T=MS.take;if(!T||T.done)return;T.t+=dt;
+  if(!(sh.state==='waiting'&&sh.obj&&sh.obj.parent)){T.done=true;return;}
+  if(!T.up){T.up=new THREE3.Vector3(0,1,0).applyQuaternion(PL.gq);_msV.copy(sh.pos);PL.grp.worldToLocal(_msV);T.lx=_msV.x;T.lz=_msV.z;msBeam(T.lx,T.lz,true);}
+  if(T.t>4){const k=T.t-4,v=Math.min(60,0.6*k*k);sh.pos.addScaledVector(T.up,v*dt);sh.anchor.copy(sh.pos);
+    _msQ.setFromAxisAngle(T.up,dt*Math.min(1.2,0.15*k));sh.q.premultiply(_msQ);sh.obj.position.copy(sh.pos);sh.obj.quaternion.copy(sh.q);sh.obj.updateMatrixWorld(true);
+    if(k>2&&!T.s1){T.s1=1;msSfx('jellyslime',0.6,null,null);}}
+  if(T.t>17){sh.obj.parent.remove(sh.obj);sh.state='none';sh.apt=null;sh.ground=false;T.done=true;msBeam(null,null,false);msFlash(0.35);try{sfxPlay('warp',0.5,0.7);}catch(e){}}
+}
+// ══ THE STORY, beat by beat
+function msOnWalk(){
+  if(MS.off||PL.id!=='moon'||!PL.base)return;
+  msGroup();msEls();
+  if(MS.started){if(MS.st!=='off'&&MS.st!=='dead'&&MS.st!=='glider')msRestore();return;}
+  MS.started=true;MS.t=0;MS.q=[];MS.qT=1.5;PL.saidHere=PL.saidHere||{};PL.saidHere['moonb']=1;
+  if(sh.state==='waiting'&&sh.obj&&sh.obj.parent&&plShipNear(PL.b)){MS.st='taken';MS.take={t:0};
+    msQ(["Earthling… don't move. Something's over the ship.","It's not docking. It's taking it."],2);}
+  else{MS.st='taken';MS.take={t:99,done:true};msQ(["Earthling, the comms are full of static. Something's out here with us."]);}
+}
+function msRestore(){ // you came back to the base: put the pieces back where the story is
+  msGroup();if((MS.st==='screen'||MS.st==='message'||MS.st==='free'||MS.st==='climax')&&!MS.scr)msScreenMake();
+  if(MS.st==='free'&&!MS.gl)msGliderMake();
+}
+function msKey(k,e){
+  if(!msOn()||MS.st==='off')return false;
+  const eat=()=>{e.preventDefault();e.stopImmediatePropagation();return true;};
+  if(MS.vidEl&&k==='v'&&!e.repeat){msVideoClose();try{toastEv('TV OFF');}catch(er){}return eat();}
+  if(MS.dead)return eat();
+  const story=MS.st!=='free'&&MS.st!=='glider';
+  if(story&&(k==='f'||k==='b'||k==='q')){if(!e.repeat){msSay(k==='q'?"The rover's dead, Earthling. Whatever took the ship drained it too.":k==='f'?"Something's holding us down. We're not flying out of this one.":"There's no getting back to the base that way. We walk.");}return eat();}
+  if(MS.hold&&MS.hold.mode!=='lock'&&k===' ')return eat();
+  if(k==='v'&&!e.repeat&&(MS.st==='screen'||MS.st==='message'||MS.st==='free')&&msDist(MS_SCR.x,MS_SCR.z)<45){msVideoOpen();return eat();}
+  if(k==='g'&&!e.repeat&&MS.glow.have){const G=MS.glow;if(G.on<=0&&G.cd<=0){G.on=30;msFlash(0.25);try{sfxPlay('warp',0.4,1.3);}catch(er){}for(const J of MS.jel)if(msDist(J.x,J.z)<30&&!J.story)msJScare(J);}else if(G.cd>0)msSay('Not yet. It needs '+Math.ceil(G.cd)+' more seconds.');return eat();}
+  if(k==='enter'&&!e.repeat&&MS.st==='free'&&MS.gl&&MS.gl.down&&msDist(MS.gl.x,MS.gl.z)<14){mglLaunch();return eat();}
+  return false;
+}
+function msTick(dt){
+  if(!msOn())return;
+  msGroup();MS.t+=dt;msQTick(dt);
+  msShipTick(dt);msBeamTick(dt);msRingsTick(dt);msHoldTick(dt);msDeadTick(dt);msDogTick(dt);
+  for(const J of MS.jel.slice())msJTick(J,dt);
+  msLadyTick(dt);msGlowTick(dt);msGliderTick(dt);
+  if(MS.vidEl&&MS.vid)MS.vid.t+=dt;
+  MS.prompt=null;
+  if(MS.dead)return;
+  const pr=msRouteProj(PL.pos.x,PL.pos.z);MS.s=pr.s;if(pr.d<60)MS.pmax=Math.max(MS.pmax,pr.s/MS_RL);
+  const p=MS.pmax,E=MS.ev,once=n=>{if(E[n])return false;E[n]=1;return true;};
+  switch(MS.st){
+    case 'taken':
+      if(MS.take&&MS.take.done&&msQIdle()&&once('gone')){msQ(["…It's gone. Earthling, we're on foot. On the Moon."],1);}
+      if(E.gone&&msQIdle()){MS.st='numbers';MS.t=0;
+        msQ(["Okay. Okay. I'm running it. Oxygen: hours, not days.","Nearest ship: three hundred and eighty-four thousand kilometres. Running it again.",
+          "Walk with me, Earthling. The Apollo lander's just over there. I think better near something human."]);}
+      break;
+    case 'numbers':msArrowTo(MS_ROUTE[0][0],MS_ROUTE[0][1],true);
+      if(msDist(MS_ROUTE[0][0],MS_ROUTE[0][1])<11){MS.st='plaque';MS.t=0;MS.q=[];MS.qT=0;
+        msQ(["Look at the plaque on the leg. They came in peace, it says. For all mankind.","For all mankind. Not for all life. Nobody wrote a plaque for the cows.",
+          "Forty runs, Earthling. Same answer every time. We don't get home."],0.8);}
+      break;
+    case 'plaque':msArrowTo(0,0,false);
+      if(msQIdle()&&MS.t>4&&once('dogin')){const a=Math.atan2(-30,-60);msDogMake(MS_ROUTE[0][0]+40,MS_ROUTE[0][1]-55);MS.dog.st='go';MS.dog.tx=PL.pos.x+3;MS.dog.tz=PL.pos.z-3;MS.dog.spd=2.4;MS.t=0;MS.st='dog';
+        setTimeout(()=>msBark('talk'),2500);}
+      break;
+    case 'dog':
+      if(MS.t>3&&once('dog1'))msQ(["Is that… a dog?"]);
+      if(MS.t>7&&once('dog2')){msBark('growl');msQ(["A Dalmatian. On the Moon. And I don't think he's anyone's pet.","You were going to say 'good boy', weren't you. Don't. He's not yours."]);}
+      if(MS.t>17&&once('dog3')){msBark();msQ(["Wait. There's a signal. Not NASA. Not China. Nobody's.","It's a video feed. Playing on the Moon. That's not possible.",
+        "It's called Echo Through The Iron Wall. Earthling… someone wants us to find it."]);}
+      if(MS.t>34&&msQIdle()&&once('dog4')){msBark('burst');msQ(["He knows where it is. He wants us to follow. I think. That bark sounded like 'keep up'."]);MS.dog.st='guide';MS.st='walk';MS.t=0;msScreenMake();}
+      break;
+    case 'walk':msArrowTo(MS_SCR.x,MS_SCR.z,MS.dog&&msDist(MS.dog.x,MS.dog.z)>40);msLightsTick(dt);
+      if(pr.d>140&&once('lost'))msSay("Wrong way, Earthling. The dog's waiting for us.");if(pr.d<60)E.lost=0;
+      if(p>0.05&&once('w1'))msQ(["Earthling… there's no air up here. You won't hear anything coming. Keep looking around."]);
+      if(p>0.15&&once('w2')){msGrooves();msQ(["Look at the dust next to your footprints. Those grooves weren't there before. Were they?"]);setTimeout(()=>msBark('growl'),1200);}
+      if(p>0.27&&once('w3')){msLights();msQ(["Lights on the horizon. Green. Blinking in order.","They're closer every time. Don't stop walking."]);}
+      if(p>0.38&&once('w4')){msBehind();}
+      if(E.w4&&E.behind&&!E.behindDone){const B=E.behind;B.t+=dt;if(B.j.alive&&(B.t>9||msLooking(B.j.x,B.j.z,0.7))){E.behindDone=1;B.j.st='goto';B.j.spd=14;const dx=B.j.x-PL.pos.x,dz=B.j.z-PL.pos.z,d=Math.hypot(dx,dz)||1;B.j.tx=B.j.x+dx/d*90;B.j.tz=B.j.z+dz/d*90;
+        setTimeout(()=>{if(B.j.alive){B.j.st='sink';B.j.t=0;}},5000);msBark('angry');setTimeout(()=>msSay("It just… stepped back into the dark. It wanted us to see it."),1500);}}
+      if(p>0.5&&once('w5')){msRise();msQ(["The ground's moving. Earthling… they're coming up out of the craters.","They stand on their tentacles up here. No water to float in. Just legs."]);}
+      if(p>0.56&&once('w6')){MS.st='toy';MS.t=0;MS.toy={ph:0,t:0};}
+      break;
+    case 'toy':msArrowTo(MS_SCR.x,MS_SCR.z,MS.dog&&msDist(MS.dog.x,MS.dog.z)>40);msToyTick(dt);
+      if(p>0.82&&!MS.hold&&MS.toy.ph>=4){MS.st='lane';MS.t=0;msLane();}
+      break;
+    case 'lane':msArrowTo(MS_SCR.x,MS_SCR.z,false);msLaneTick(dt,pr);
+      if(msDist(MS_CLX.x,MS_CLX.z)<26&&!MS.hold){MS.st='climax';MS.t=0;MS.cl={};}
+      break;
+    case 'climax':msClimaxTick(dt);break;
+    case 'screen':msArrowTo(MS_SCR.x,MS_SCR.z,true);
+      if(msDist(MS_SCR.x,MS_SCR.z)<40&&!MS.vidEl)MS.prompt='[ V ]  WATCH';
+      if(once('scr1'))msQ(["That's it. That's the signal. Walk up and press V, Earthling."]);
+      break;
+    case 'message':msArrowTo(0,0,false);msMessageTick(dt);break;
+    case 'free':
+      if(MS.gl&&MS.gl.down&&msDist(MS.gl.x,MS.gl.z)<14)MS.prompt='[ ENTER ]  LAUNCH THE GLIDER';
+      else if(msDist(MS_SCR.x,MS_SCR.z)<40&&!MS.vidEl)MS.prompt='[ V ]  WATCH AGAIN';
+      msArrowTo(MS.gl?MS.gl.x:MS_GLD.x,MS.gl?MS.gl.z:MS_GLD.z,msDist(MS_GLD.x,MS_GLD.z)>60&&MS.t<60);
+      msRoamers(dt);
+      break;
+  }
+}
+// ── walk beats
+function msGrooves(){ // long grooves in the dust running beside your footprints, as if something walked with you
+  const g=msGroup();if(!g)return;const f=msFwd(),rx=-f.z,rz=f.x;
+  const m=new THREE3.MeshBasicMaterial({color:0x000000,transparent:true,opacity:0.42,depthWrite:false,fog:false});
+  for(const side of [-1,1])for(let i=0;i<14;i++){const L=2.6,x=PL.pos.x-f.x*(i*2.8+2)+rx*side*(2.6+0.25*Math.sin(i)),z=PL.pos.z-f.z*(i*2.8+2)+rz*side*(2.6+0.25*Math.sin(i));
+    const s=new THREE3.Mesh(new THREE3.PlaneGeometry(0.22,L),m);s.rotation.set(-Math.PI/2,0,Math.atan2(f.x,f.z));s.position.set(x,msGnd(x,z)+0.03,z);g.add(s);}
+}
+function msLights(){ // green dots on the horizon, blinking one after another, creeping closer
+  const g=msGroup();if(!g)return;const f=msFwd(),base=Math.atan2(f.x,f.z)+Math.PI/2;MS.lights=[];
+  for(let i=0;i<7;i++){const a=base+(i-3)*0.09,r=520;const sp=new THREE3.Sprite(new THREE3.SpriteMaterial({map:ssDotTex(),color:0x5dff9a,transparent:true,opacity:0,depthWrite:false,blending:THREE3.AdditiveBlending,fog:false}));
+    sp.scale.set(7,7,1);sp.userData={a,r,i};g.add(sp);MS.lights.push(sp);}
+}
+function msLightsTick(dt){if(!MS.lights)return;const T=performance.now()/1000;for(const sp of MS.lights){const u=sp.userData;u.r=Math.max(140,u.r-dt*7);
+  const x=PL.pos.x+Math.sin(u.a)*u.r,z=PL.pos.z+Math.cos(u.a)*u.r;sp.position.set(x,msGnd(x,z)+5,z);const ph=((T*1.4-u.i*0.22)%1.6+1.6)%1.6;sp.material.opacity=ph<0.25?0.95:0.06;}
+  if(MS.st==='lane'||MS.st==='climax'){for(const sp of MS.lights)sp.parent&&sp.parent.remove(sp);MS.lights=null;}}
+function msBehind(){ // one stands right behind you; the companion's voice breaks up
+  const f=msFwd(),x=PL.pos.x-f.x*7,z=PL.pos.z-f.z*7,J=msJelly('red','violet',x,z,'lurk');J.story=1;J.yaw=Math.atan2(f.x,f.z);
+  MS.ev.behind={j:J,t:0};msSay("Earthling, my readings say something's standing right beh—");msSfx('jellycreep',0.7,x,z,30);
+}
+function msRise(){ // more of them stand up out of the shadowed craters
+  const f=msFwd(),side=Math.random()<0.5?1:-1,a0=Math.atan2(f.x,f.z)+side*1.1; // one pack of ten pink ones, all rising together on one side
+  MS.risers=[];for(let i=0;i<10;i++){const a=a0+(i-4.5)*0.07,r=48+(i%3)*7;
+    const J=msJelly('pink',i===4?'morph':'green',PL.pos.x+Math.sin(a)*r,PL.pos.z+Math.cos(a)*r,'rise');J.t=-(i%4)*0.4;J.after='stalk';J.keep=24+(i%3)*5;J.ang=a;J.orbit=0.02;MS.risers.push(J);
+    setTimeout(()=>{if(J.alive&&J.st==='lurk')J.st='stalk';},7000);}
+}
+// ── they toy with you: a shove, then you're passed between two of them like a ball
+function msToyTick(dt){
+  const T=MS.toy;T.t+=dt;msLightsTick(dt);
+  const R=(MS.risers||[]).filter(j=>j.alive);
+  if(T.ph===0&&T.t>2){const J=R[0];if(!J){T.ph=4;return;}J.st='goto';J.spd=7;const f=msFwd();J.tx=PL.pos.x-f.z*2.2;J.tz=PL.pos.z+f.x*2.2;T.a=J;T.ph=1;T.t=0;
+    msQ(["One's coming in. Earthling, brace!"]);}
+  if(T.ph===1){const J=T.a;J.tx=PL.pos.x;J.tz=PL.pos.z;J.st='goto';if(msDist(J.x,J.z)<3.4&&!MS.hold){const dx=PL.pos.x-J.x,dz=PL.pos.z-J.z,d=Math.hypot(dx,dz)||1;msThrow(dx/d*6.5,3.8,dz/d*6.5);msSfx('jellyslime',0.85,J.x,J.z);J.st='stalk';T.ph=2;T.t=0;
+    msQ(["It shoved us. Just… shoved us. Like it wanted to see what we'd do."]);setTimeout(()=>msBark('angry'),400);}else if(T.t>12){J.st='stalk';T.ph=2;T.t=0;}}
+  if(T.ph===2&&T.t>5&&!MS.hold){const a=R[1]||R[0],b=R[2]||R[1];if(!a||!b||a===b){T.ph=4;return;}
+    const f=msFwd();a.st='goto';a.spd=8;a.tx=PL.pos.x+f.x*3;a.tz=PL.pos.z+f.z*3;b.st='goto';b.spd=5;b.tx=PL.pos.x-f.z*16;b.tz=PL.pos.z+f.x*16;T.ph=3;T.t=0;T.ba=a;T.bb=b;}
+  if(T.ph===3){const a=T.ba;a.tx=PL.pos.x;a.tz=PL.pos.z;
+    if(!MS.ball&&!MS.hold&&msDist(a.x,a.z)<3.2){MS.ball={a,b:T.bb,n:3};msGrab(a,T.bb,2.2);
+      msQ(["Put us down! Earthling, it's got us!","They're passing us between them. Like a ball.","They're playing with us. Like a fish on a hook that someone keeps letting run, just for fun."],0.3);}
+    if(MS.ball&&!MS.hold&&T.t>4){MS.ball=null;T.ph=4;T.t=0;T.ba.st='stalk';T.bb.st='stalk';
+      msQ(["Bounced from hand to hand. That's how they sort piglets at the pen.","Get up. Keep walking. The dog's still with us."]);setTimeout(()=>msBark(),800);}
+    if(!MS.ball&&T.t>14){T.ph=4;a.st='stalk';}}
+}
+// ── the lane: two rows of them, and you can only go one way
+function msLane(){
+  MS.lane=[];const s0=MS.pmax*MS_RL,s1=msRouteProj(MS_CLX.x,MS_CLX.z).s,step=Math.max(12,(s1-4-(s0+12))/5);let i=0; // ten tall Prins, five each side
+  for(let s=s0+12;s<s1-4&&i<10;s+=step){for(const side of [-1,1]){const P=msRouteAt(s),x=P.x+(-P.dz)*side*9.5,z=P.z+(P.dx)*side*9.5;
+    const sp='prins',J=msJelly(sp,'amber',x,z,'rise');J.after='lane';J.story=1;J.ls=s;J.side=side;J.yaw=Math.atan2(-side*P.dz,side*P.dx);MS.lane.push(J);i++;
+    setTimeout(()=>{if(J.alive)J.st='lane';},6200);}}
+  for(const J of (MS.risers||[]))if(J.alive){J.st='stalk';J.keep=13;J.ang=Math.atan2(J.x-PL.pos.x,J.z-PL.pos.z);J.story=1;} // the herders, behind you
+  msQ(["They're lining up. Both sides.","They're not chasing us. They're herding us.","Earthling… this is the race. The narrow lane at the abattoir. This is what it feels like walking down it."],0.4);
+  if(MS.dog)MS.dog.st='follow';
+}
+function msLaneTick(dt,pr){
+  msLightsTick(dt);
+  if(MS.hold)return;
+  if(Math.abs(pr.off)>8.5&&!MS.ev.laneCD){MS.ev.laneCD=1;setTimeout(()=>{MS.ev.laneCD=0;},2500);MS.strikes++;
+    let best=null,bd=1e9;for(const J of MS.lane)if(J.alive){const d=msDist(J.x,J.z);if(d<bd){bd=d;best=J;}}
+    if(MS.strikes>=3&&best){msSay("You stepped out of line one too many times.");msEaten(best);return;}
+    const P=msRouteAt(pr.s);if(best){best.x=PL.pos.x+(PL.pos.x-P.x)*0.2;best.z=PL.pos.z+(PL.pos.z-P.z)*0.2;msPushBack(best,P.x,P.z);}
+    msSay(MS.strikes===1?"Back in line, they're saying. That's how the lane works.":"Don't, Earthling. Next time they won't push. They'll eat.");msBark('angry');}
+}
+// ── the climax: they close in, silence, the dog's bark, Kaya, and the entity strikes
+function msClimaxTick(dt){
+  const C=MS.cl,t=MS.t;
+  if(!C.ring){C.ring=1;MS.hold={mode:'lock',t:0};const all=MS.jel.filter(j=>j.alive);
+    const extra=msJelly('spiral','green',PL.pos.x+20,PL.pos.z-20,'rise');extra.story=1;all.push(extra);
+    C.js=all;all.forEach((J,i)=>{J.st='goto';J.spd=6;J.ca=i/all.length*6.283;});
+    msQ(["They're closing in.","…"],0.2);if(MS.dog){MS.dog.st='side';}}
+  if(t<6){const r=16-9*Math.min(1,t/6);for(const J of C.js)if(J.alive&&J.st!=='launch'){J.tx=PL.pos.x+Math.sin(J.ca)*r;J.tz=PL.pos.z+Math.cos(J.ca)*r;J.st='goto';}}
+  if(t>4&&!C.bark){C.bark=1;if(MS.dog){MS.dog.fx=C.js[0]?C.js[0].x:null;MS.dog.fz=C.js[0]?C.js[0].z:null;}msBark();}
+  if(t>4.25&&!C.kaya){C.kaya=1;try{const a=new Audio('music/kaya-song.mp3');a.volume=0.85;a.play().catch(()=>{});MS.kaya=a;}catch(e){}}
+  if(t>6.6&&!C.strike){C.strike=1;msFlash(0.9);msRings(PL.pos.x,PL.pos.z);msBeam(PL.pos.x,PL.pos.z,true);setTimeout(()=>msBeam(null,null,false),2500);
+    C.js.forEach((J,i)=>{if(!J.alive)return;J.t=0;if(i%2===0){J.st='launch';const dx=J.x-PL.pos.x,dz=J.z-PL.pos.z,d=Math.hypot(dx,dz)||1;J.vx=dx/d*(6+Math.random()*6);J.vz=dz/d*(6+Math.random()*6);J.vy=28+Math.random()*24;J.spin=0.6+Math.random()*1.4;}
+      else{J.st='flee';J.spd=13;J.dur=6;J.after='sink';}});
+    for(let i=0;i<4;i++)setTimeout(()=>{try{sfxPlay('jellyscream',0.7-i*0.12,0.85+i*0.1);}catch(e){}},i*420);
+    MS.hold=null;}
+  if(t>9&&!C.l1){C.l1=1;msQ(["The steady lights… they were never with them.","Some of them are still going up, Earthling. They'll never come down.","The rest ran for the craters. They'll be back."],0.5);}
+  if(t>12&&!C.open){C.open=1;MS.st='screen';MS.t=0;if(MS.dog)MS.dog.st='follow';}
+  if(MS.kaya&&t>30){MS.kaya.volume=Math.max(0,MS.kaya.volume-dt*0.14);if(MS.kaya.volume<=0.01)try{MS.kaya.pause();}catch(e){}}
+}
+// ── after the video: the message under the music, then the glow and the glider
+function msMessageTick(dt){
+  const t=MS.t,C=MS.msg||(MS.msg={i:-1,nt:4});
+  if(MS.kaya){try{MS.kaya.pause();}catch(e){}}
+  if(t>0.5&&!C.l0){C.l0=1;msSay("Earthling… there's something under the music. A second layer. It's talking to us.");}
+  const L=["YOU FENCED THE LAND.","YOU FENCED THE ANIMALS.","YOU WILL NOT FENCE THIS.","THIS IS NOT YOUR MOON.","THOSE WERE SCOUTS.","THE JELLYFISH DON'T CARE FOR PLATITUDES. NEITHER DID YOU.","THEY ARE COMING FOR YOUR PLANET.","GO HOME AND FIX IT."];
+  if(t>C.nt&&C.i<L.length-1){C.i++;C.nt=t+(L[C.i].length>30?6:4.4);msBig(L[C.i],L[C.i].length>30?5600:4000);if(C.i===0)msFlash(0.2);}
+  if(C.i===L.length-1&&t>C.nt-1&&!C.howl){C.howl=1;msBark('howl');}
+  if(C.howl&&t>C.nt+3&&!C.give){C.give=1;MS.glow.have=true;msFlash(0.45);
+    msQ(["Earthling… your hands. You're glowing. Green. Like the light.","I think it's lent us something. When they come close, press G. They hate it."]);try{toastEv('GREEN GLOW — PRESS G (30 S, THEN RECHARGES)');}catch(e){}}
+  if(C.give&&t>C.nt+14&&!C.gl){C.gl=1;msGliderMake();msBeam(MS_GLD.x,MS_GLD.z,true);setTimeout(()=>msBeam(null,null,false),9000);
+    msQ(["Look. The light's setting something down. Wings. A glider.","No engine. It's not lending us the ship. It's giving us a way home, and the ship stays here till we leave.",
+      "Walk up to it and press Enter when you're ready. Or look around first. Just remember some of them got away."]);
+    try{toastEv('GLIDER — WALK UP AND PRESS ENTER TO GO HOME');}catch(e){}MS.st='free';MS.t=0;MS.roamT=40;}
+}
+function msRoamers(dt){ // the ones that got away come back, a few at a time
+  MS.roamT-=dt;const n=MS.jel.filter(j=>j.roamer&&j.alive).length;
+  if(MS.roamT<=0&&n<3){MS.roamT=35+Math.random()*30;const a=Math.random()*6.28,r=150+Math.random()*60,S=['red',msPick(['red','violet'])]; // the ones that got away: red ones
+    const J=msJelly(S[0],S[1],PL.pos.x+Math.sin(a)*r,PL.pos.z+Math.cos(a)*r,'rise');J.after='roam';J.roamer=1;setTimeout(()=>{if(J.alive&&J.st==='lurk')J.st='roam';},6500);}
+}
+function msReset(){ // a new map session: the story starts again next time you land
+  try{for(const J of MS.jel.slice())msJRemove(J);}catch(e){}
+  if(MS.grp&&MS.grp.parent)MS.grp.parent.remove(MS.grp);
+  try{if(MS.kaya)MS.kaya.pause();}catch(e){}
+  try{msVideoClose();}catch(e){}
+  Object.assign(MS,{st:'off',t:0,started:false,done:false,grp:null,hold:null,prompt:null,q:[],qT:0,pmax:0,s:0,jel:[],dog:null,lady:null,scr:null,gl:null,beam:null,rings:null,lights:null,
+    glow:{have:false,on:0,cd:0},ev:{},strikes:0,watched:false,ladyT:120,roamT:0,kaya:null,vidEl:null,vid:null,dead:null,take:null,toy:null,lane:null,risers:null,cl:null,msg:null,ball:null});
+  if(MS.arrowEl)MS.arrowEl.style.opacity='0';if(MS.hudEl)MS.hudEl.style.opacity='0';if(MS.glowEl)MS.glowEl.style.opacity='0';
+  try{if(WM.man&&WM.man.mat)WM.man.mat.color.setHex(0x6fd8ff);}catch(e){}
+  mglEnd(true);
+}
+function msLeave(){ // you left the base (flew off, or the ground dropped): hide the on-screen bits until you're back
+  if(MS.arrowEl)MS.arrowEl.style.opacity='0';if(MS.hudEl&&MS.st!=='glider')MS.hudEl.style.opacity='0';if(MS.glowEl)MS.glowEl.style.opacity='0';if(MS.vidEl)msVideoClose();
+}
+function msCam(){ // after the base sets the camera: shake while you're carried
+  if(MS.hold&&MS.hold.mode==='carry'){_msQ.setFromEuler(new THREE3.Euler((Math.random()-0.5)*0.03,(Math.random()-0.5)*0.03,(Math.random()-0.5)*0.05));camera3.quaternion.multiply(_msQ);}
+}
+
+// ══════════════════════════════════════════════════════════════════════
+// v45 THE GLIDER HOME. Lifted off the Moon by the green light, then one smooth ride on rails to 1,900 m above Signal Hill,
+// Long Beach. The curve is worked out once, the moment the lift ends, in Earth's own frame (Earth never moves, so it never
+// needs working out again): no recalculating, no joins, no flash. Speed eases down the whole way (it's always a fixed share of
+// the distance left), and it hands over at exactly the speed and heading the curve ends on. Then it's a paper plane:
+// no engine, no wind, it sinks slowly. A/D turn, R/F nose up/down, W/S a small tilt, X inside / behind.
+// Its own movement code, slotted into the main loop's chain like the monorail and the slides.
+// ══════════════════════════════════════════════════════════════════════
+const MGL={on:false,st:null,t:0,obj:null,pos:new THREE3.Vector3(),q:new THREE3.Quaternion(),hdg:new THREE3.Vector3(),th:0,ph:0,v:20,
+  orbit:0,orbitP:0,tgt:{lat:33.7957,lon:-118.1651},said:{},view:'out',k:{},fwd:new THREE3.Vector3(),up:new THREE3.Vector3(),
+  glow:null,glowK:0,d:0,L:0,tab:null,T:0};
+const MGL_V=20,MGL_TH0=-Math.atan(1/5),MGL_CD=9.81*Math.sin(Math.atan(1/5))/(MGL_V*MGL_V),MGL_K=0.36; // glides 5 m forward for every 1 m down, at 72 km/h
+const MGL_SEAT=new THREE3.Vector3(2.95,1.016,0); // the pilot's eyes, in the glider's own frame (checked against the model's cockpit)
+const _gA=new THREE3.Vector3(),_gB=new THREE3.Vector3(),_gC=new THREE3.Vector3(),_gD=new THREE3.Vector3(),_gU=new THREE3.Vector3(),_gM=new THREE3.Matrix4(),_gQ=new THREE3.Quaternion();
+const _gE=new THREE3.Vector3(),_gF=new THREE3.Vector3(),_gMi=new THREE3.Matrix4();
+function mglSS(a,b,x){const t=Math.max(0,Math.min(1,(x-a)/(b-a)));return t*t*(3-2*t);}
+// where you were on the Moon, carried round with it as it turns (so the lift never slides across the ground)
+function mglMoonPt(lift,out){const M=SS_BY.moon;_gQ.copy(M.grp?M.grp.quaternion:_gQ.identity());
+  return out.copy(MGL.mOff).addScaledVector(MGL.mUp,lift).applyQuaternion(_gQ).add(M.c);}
+function mglMoonUp(out){const M=SS_BY.moon;return out.copy(MGL.mUp).applyQuaternion(M.grp?M.grp.quaternion:_gQ.identity());}
+function mglGlowMake(){ // the green light's hold on the glider: a soft glow round it, only while it's carrying you
+  if(MGL.glow||!MGL.obj)return;
+  const c=document.createElement('canvas');c.width=c.height=128;const x=c.getContext('2d'),g=x.createRadialGradient(64,64,0,64,64,64);
+  g.addColorStop(0,'rgba(120,255,170,1)');g.addColorStop(0.35,'rgba(60,255,138,0.45)');g.addColorStop(1,'rgba(60,255,138,0)');x.fillStyle=g;x.fillRect(0,0,128,128);
+  const t=new THREE3.CanvasTexture(c);
+  const s=new THREE3.Sprite(new THREE3.SpriteMaterial({map:t,color:0xffffff,transparent:true,opacity:0,blending:THREE3.AdditiveBlending,depthWrite:false,fog:false}));
+  s.scale.set(22,22,1);s.position.set(0,1,0);s.frustumCulled=false;s.renderOrder=5;MGL.obj.add(s);MGL.glow=s;MGL.glowK=1;
+}
+function mglGlowTick(dt){const s=MGL.glow;if(!s)return;
+  if(MGL.st==='fly'||MGL.st==='down'||!MGL.on)MGL.glowK=Math.max(0,MGL.glowK-dt/1.5); // gone over a second and a half once it lets go
+  s.material.opacity=0.16*MGL.glowK*(0.9+0.1*Math.sin(performance.now()*0.003));
+  if(MGL.glowK<=0){if(s.parent)s.parent.remove(s);try{s.material.map.dispose();s.material.dispose();}catch(e){}MGL.glow=null;}}
+function mglLaunch(){
+  const N=MS.gl;if(!N||!N.obj||!PL.grp)return;
+  N.obj.updateMatrixWorld(true);const wp=new THREE3.Vector3();N.obj.getWorldPosition(wp);const wq=new THREE3.Quaternion();N.obj.getWorldQuaternion(wq);
+  const obj=N.obj;obj.parent.remove(obj);scene3.add(obj);obj.position.copy(wp);obj.quaternion.copy(wq);obj.scale.set(1,1,1);
+  const M=SS_BY.moon,mqi=(M.grp?M.grp.quaternion.clone():new THREE3.Quaternion()).invert();
+  MGL.obj=obj;MGL.pos.copy(wp);MGL.q.copy(wq);
+  MGL.mOff=wp.clone().sub(M.c).applyQuaternion(mqi);                            // in the Moon's own turning frame
+  MGL.mUp=new THREE3.Vector3(0,1,0).applyQuaternion(PL.gq).applyQuaternion(mqi).normalize();
+  MGL.mQ=wq.clone().premultiply(mqi);
+  MGL.on=true;MGL.st='lift';MGL.t=0;MGL.said={};MGL.view='out';MGL.k={};MGL.orbit=0;MGL.orbitP=0;MGL.tab=null;MS.gl=null;MS.st='glider';
+  PL.noLandT=performance.now()+1e12;plWalkEnd();msLeave();
+  flyMode3=false;onGround3=false;airT=AIR_FREE_S+1;vel3Y=0;fVel.set(0,0,0);
+  mglGlowMake();
+  msSay("Hold on, Earthling. The light's got us.");try{sfxPlay('warp',0.5,0.6);}catch(e){}
+}
+function mglEarthM(){return tiles.group.matrixWorld;} // Earth's frame -> the world (Earth never moves; this is just the conversion)
+// the curve, worked out once: from the top of the lift to 1,900 m above Signal Hill, in Earth's frame (metres, Earth's
+// centre at 0). It's drawn round Earth (angle round it, height above it), so it can never cut through the planet, whichever
+// side of it Long Beach is on, and it finishes with a long, gentle run in over LA.
+function mglPathMake(){
+  const Mw=mglEarthM();_gMi.copy(Mw).invert();
+  const P0=MGL.pos.clone().applyMatrix4(_gMi),E=shEcef(MGL.tgt.lat,MGL.tgt.lon,1900,new THREE3.Vector3());
+  const r0=P0.length(),rE=E.length(),m=P0.clone().normalize(),n=E.clone().normalize();
+  let ax=new THREE3.Vector3().crossVectors(m,n);if(ax.lengthSq()<1e-8){ax.crossVectors(m,Math.abs(m.z)<0.9?new THREE3.Vector3(0,0,1):new THREE3.Vector3(1,0,0));}ax.normalize();
+  const t=new THREE3.Vector3().crossVectors(ax,m).normalize(),TH=Math.atan2(n.dot(t),n.dot(m));
+  const B=[[0,r0],[0.1*TH,0.55*r0],[TH-300e3/rE,rE+15e3],[TH,rE]]; // (angle round Earth, distance from its centre)
+  const N=4000,px=new Float64Array(N+1),py=new Float64Array(N+1),pz=new Float64Array(N+1),rem=new Float64Array(N+1);
+  for(let i=0;i<=N;i++){const u=1-Math.pow(10,-9*i/N),v=1-u,c0=v*v*v,c1=3*v*v*u,c2=3*v*u*u,c3=u*u*u; // packed tight near the end, so the last metres are as smooth as the first
+    const th=c0*B[0][0]+c1*B[1][0]+c2*B[2][0]+c3*B[3][0],r=c0*B[0][1]+c1*B[1][1]+c2*B[2][1]+c3*B[3][1],cs=Math.cos(th)*r,sn=Math.sin(th)*r;
+    px[i]=m.x*cs+t.x*sn;py[i]=m.y*cs+t.y*sn;pz[i]=m.z*cs+t.z*sn;}
+  const En={x:(m.x*Math.cos(TH)+t.x*Math.sin(TH))*rE,y:(m.y*Math.cos(TH)+t.y*Math.sin(TH))*rE,z:(m.z*Math.cos(TH)+t.z*Math.sin(TH))*rE}; // = E
+  rem[N]=Math.hypot(En.x-px[N],En.y-py[N],En.z-pz[N]);
+  for(let i=N-1;i>=0;i--)rem[i]=rem[i+1]+Math.hypot(px[i+1]-px[i],py[i+1]-py[i],pz[i+1]-pz[i]);
+  MGL.tab={px,py,pz,rem,N,E:En};MGL.d=rem[0];MGL.L=rem[0];
+}
+function mglAt(d,out){ // the point on the curve with d metres still to go (Earth's frame)
+  const T=MGL.tab,R=T.rem;
+  if(d<=R[T.N]){const f=R[T.N]>0?d/R[T.N]:0;return out.set(T.E.x+(T.px[T.N]-T.E.x)*f,T.E.y+(T.py[T.N]-T.E.y)*f,T.E.z+(T.pz[T.N]-T.E.z)*f);}
+  if(d>=R[0])return out.set(T.px[0],T.py[0],T.pz[0]);
+  let lo=0,hi=T.N;while(hi-lo>1){const m=(lo+hi)>>1;if(R[m]>=d)lo=m;else hi=m;}
+  const f=(R[lo]-d)/Math.max(1e-9,R[lo]-R[hi]);
+  return out.set(T.px[lo]+(T.px[hi]-T.px[lo])*f,T.py[lo]+(T.py[hi]-T.py[lo])*f,T.pz[lo]+(T.pz[hi]-T.pz[lo])*f);
+}
+function mglMove(dt,P){
+  if(!MGL.on)return false;
+  vel3Y=0;onGround3=false;airT=AIR_FREE_S+1;noGroundFallTime=0;fVel.set(0,0,0);flyMode3=false;
+  MGL.t+=dt;const T=MGL.t;mglGlowTick(dt);
+  if(MGL.st==='lift'){ // the green light lifts you off the Moon, carried round with it
+    const e=mglSS(0,4,T);mglMoonPt(60*e,MGL.pos);mglMoonUp(MGL.up);
+    MGL.q.copy(MGL.mQ).premultiply(SS_BY.moon.grp?SS_BY.moon.grp.quaternion:_gQ.identity());
+    MGL.fwd.set(1,0,0).applyQuaternion(MGL.q);
+    mglCam(P,MGL.fwd,MGL.up,dt);
+    if(T>=4){MGL.st='ride';MGL.t=0;MGL.ride0=mglMoonPt(60,new THREE3.Vector3());mglPathMake();try{sfxPlay('takeoff',0.5,0.8);}catch(e){}msSay("Here we go!");}
+    return true;}
+  if(MGL.st==='ride'){ // on rails home: one curve, no cut
+    const dtc=Math.min(dt,0.05),r=T<4?Math.pow(T/4,3):1; // a two-second launch away from the Moon, then the long ride
+    MGL.d*=Math.exp(-MGL_K*r*dtc);const v=MGL_K*MGL.d*r;
+    const Mw=mglEarthM();
+    mglAt(MGL.d,_gE).applyMatrix4(Mw);
+    const w=1-mglSS(0,5,T);if(w>0)_gE.add(mglMoonPt(60,_gF).sub(MGL.ride0).multiplyScalar(w)); // leave the Moon's own movement behind gently
+    MGL.pos.copy(_gE);
+    // which way the curve is heading here
+    mglAt(Math.max(0,MGL.d-Math.max(0.5,MGL.d*0.02)),_gF).applyMatrix4(Mw);const tgt=_gF.sub(mglAt(MGL.d,_gA).applyMatrix4(Mw)).normalize();
+    // the nose turns smoothly onto it (never snaps), and "up" is carried along with it so it can never flip
+    _gQ.setFromUnitVectors(MGL.fwd,tgt);const k=1-Math.exp(-dt*2.2);_gQ.slerp(_gQ.clone().identity(),1-k);MGL.fwd.applyQuaternion(_gQ).normalize();MGL.up.applyQuaternion(_gQ);
+    MGL.up.addScaledVector(MGL.fwd,-MGL.up.dot(MGL.fwd)).normalize();
+    const eC=mglEarth(_gA),alt=MGL.pos.distanceTo(eC)-6.371e6,wE=mglSS(2e6,1.5e5,alt);  // close to Earth: settle level with the ground
+    if(wE>0){_gB.copy(MGL.pos).sub(eC).normalize();_gB.addScaledVector(MGL.fwd,-_gB.dot(MGL.fwd));if(_gB.lengthSq()>1e-6){_gB.normalize();MGL.up.lerp(_gB,Math.min(1,dt*1.5*wE)).normalize();}}
+    MGL.q.setFromRotationMatrix(_gM.makeBasis(MGL.fwd,MGL.up,_gB.crossVectors(MGL.fwd,MGL.up).normalize()));
+    mglCam(P,MGL.fwd,MGL.up,dt);
+    if(T>10&&!MGL.said.a){MGL.said.a=1;msSay("Look at it, Earthling. Home. All of it. Every farm, every shed, every truck.");}
+    if(MGL.d<3e5&&!MGL.said.b){MGL.said.b=1;msSay("It's slowing us down for the air. Get ready. When it lets go, she's all yours.");}
+    if(MGL.d<4000&&!MGL.said.c){MGL.said.c=1;try{toastEv('GLIDER — A/D TURN · R/F NOSE UP/DOWN · W/S SMALL TILT · X VIEW · TAB KEYS');}catch(e){}}
+    if(T>4&&v<=MGL_V){ // it lets go: same speed, same heading, same angle
+      MGL.st='fly';MGL.t=0;geoAt(MGL.pos);
+      MGL.hdg.copy(MGL.fwd).addScaledVector(gU,-MGL.fwd.dot(gU));if(MGL.hdg.lengthSq()<1e-6)MGL.hdg.copy(gE);MGL.hdg.normalize();
+      MGL.th=Math.asin(Math.max(-0.9,Math.min(0.9,MGL.fwd.dot(gU))));MGL.ph=0;MGL.v=MGL_V;
+      msSay("It's let go. Fly us home, Earthling. Signal Hill's down there somewhere.");}
+    return true;}
+  if(MGL.st==='fly'){mglFly(dt,P);return true;}
+  if(MGL.st==='down'){return false;}
+  return false;
+}
+function mglEarth(out){return out.set(0,0,0).applyMatrix4(mglEarthM());}
+function mglCam(P,fwd,up,dt){ // behind and above the glider, or (X) from the pilot's seat; the mouse looks around
+  if(MGL.obj){MGL.obj.position.copy(MGL.pos);MGL.obj.quaternion.copy(MGL.q);}
+  MGL.orbit+=dLookX*-1;MGL.orbitP=Math.max(-0.9,Math.min(0.8,MGL.orbitP+dLookY));dLookX=0;dLookY=0; // v46: mouse down looks down; the view stays where you leave it
+  if(MGL.view==='in'){
+    const gU2=_gU.set(0,1,0).applyQuaternion(MGL.q),gF=_gD.set(1,0,0).applyQuaternion(MGL.q),gR=_gA.crossVectors(gF,gU2).normalize();
+    P.copy(MGL_SEAT).applyQuaternion(MGL.q).add(MGL.pos);
+    const dir=_gC.copy(gF).applyAxisAngle(gU2,MGL.orbit).applyAxisAngle(gR,-0.12-MGL.orbitP*0.8);
+    _gM.lookAt(P,_gB.copy(P).add(dir),gU2);Q3.setFromRotationMatrix(_gM);camera3.quaternion.copy(Q3);return;}
+  const back=_gB.copy(fwd).negate().applyAxisAngle(up,MGL.orbit);
+  P.copy(MGL.pos).addScaledVector(back,15).addScaledVector(up,4+12*MGL.orbitP);
+  const look=_gC.copy(MGL.pos).addScaledVector(fwd,18).addScaledVector(up,1);
+  _gM.lookAt(P,look,up);Q3.setFromRotationMatrix(_gM);camera3.quaternion.copy(Q3);
+}
+function mglFly(dt,P){ // the paper plane
+  const G=9.81,K=MGL.k;geoAt(MGL.pos);const up=_gU.copy(gU);
+  MGL.hdg.addScaledVector(up,-MGL.hdg.dot(up)).normalize();
+  // nose: R/F the main up/down, W/S a small tilt; let go and it settles back into its glide
+  const pin=(K.r?0.7:0)-(K.f?0.7:0)+(K.w?0.18:0)-(K.s?0.18:0);
+  if(pin)MGL.th+=pin*dt;else MGL.th+=(MGL_TH0-MGL.th)*Math.min(1,dt*0.4);
+  const thMax=Math.max(-0.12,Math.min(0.45,(MGL.v-11)*0.06)); // too slow to hold the nose up: it eases down by itself (no stall drop)
+  if(MGL.th>thMax)MGL.th+=(thMax-MGL.th)*Math.min(1,dt*2);
+  MGL.th=Math.max(-1.0,Math.min(0.45,MGL.th));
+  // bank: A/D, straight back to level when you let go; the bank is what turns you
+  const bk=(K.d?1:0)-(K.a?1:0);MGL.ph+=((bk*0.6)-MGL.ph)*Math.min(1,dt*(bk?3:2.2));
+  // speed: gravity along the path, air drag (nose down to go faster, nose up to slow)
+  MGL.v+=(-G*Math.sin(MGL.th)-MGL_CD*MGL.v*MGL.v)*dt;MGL.v=Math.max(8,MGL.v);
+  const w=G*Math.tan(MGL.ph)/Math.max(MGL.v,10);MGL.hdg.applyAxisAngle(up,-w*dt).normalize();
+  // height above the ground
+  const top=_gC.copy(MGL.pos).addScaledVector(up,60),h=carRay(top,_gD.copy(up).negate(),9000);let agl=h?h.distance-60:geo.alt;
+  if(agl<10&&MGL.th<0&&!K.f)MGL.th+=(Math.max(MGL.th,-0.06)-MGL.th)*Math.min(1,dt*1.5); // the air under the wings: a little cushion at the end
+  // move
+  const fwd=_gD.copy(MGL.hdg).multiplyScalar(Math.cos(MGL.th)).addScaledVector(up,Math.sin(MGL.th)).normalize();
+  MGL.pos.addScaledVector(fwd,MGL.v*dt);
+  // its pose: nose along the path, banked
+  const right=_gA.crossVectors(fwd,up).normalize(),upB=_gB.crossVectors(right,fwd).normalize();
+  _gQ.setFromAxisAngle(fwd,MGL.ph);right.applyQuaternion(_gQ);upB.applyQuaternion(_gQ);
+  MGL.q.setFromRotationMatrix(_gM.makeBasis(fwd,upB,right));
+  MGL.fwd.copy(fwd);MGL.up.copy(upB);
+  mglCam(P,MGL.hdg,up,dt);
+  if(MGL.t>9&&!MGL.said.slow){MGL.said.slow=1;msSay("You're going down, just very slowly. Enjoy the view.");}
+  msHud('GLIDER  '+Math.round(MGL.v*3.6)+' KM/H  ·  '+Math.max(0,Math.round(agl)).toLocaleString('en-US')+' M');
+  // touching down
+  if(h&&agl<1.4){if(Math.abs(MGL.ph)<0.6&&MGL.th>-0.45&&MGL.v<45)mglLand(h.point,up,MGL.th<-0.25||MGL.v>32);else mglCrash();}
+  if(!h&&geo.alt<-50)mglCrash(); // fell through where the map hadn't loaded: count it as a landing gone wrong
+}
+function mglLand(pt,up,hard){
+  const P=camera3.position;MGL.st='down';MGL.on=false;MGL.k={};msHud(null);
+  if(MGL.obj){MGL.obj.position.copy(pt).addScaledVector(up,0.4);MGL.obj.quaternion.copy(MGL.q);}
+  P.copy(pt).addScaledVector(up,EYE_H+0.5).addScaledVector(MGL.hdg,-8);
+  vel3Y=0;onGround3=true;airT=0;flyMode3=false;fVel.set(0,0,0);lastSafePos.copy(P);
+  if(frameOK){geoAt(P);gUp.copy(gU);gFwd.copy(MGL.hdg);orthoFwd();}
+  try{sfxPlay('bodydrop',0.6);}catch(e){}
+  MS.done=true;MS.st='home';PL.noLandT=0;
+  setTimeout(()=>msSay(hard?"Ow. That was a landing, technically. You're home, Earthling.":"You landed it. You're home, Earthling."),900);if(hard)try{sfxBreak();}catch(e){}
+  setTimeout(()=>msSay("The shuttle's yours again. Call it when you need it. J."),7500);
+  setTimeout(()=>msSay("And Earthling… the ones that got away. They're coming. Tell people."),15000);
+  setTimeout(()=>{if(MGL.obj&&MGL.obj.parent&&!MGL.on){MGL.obj.parent.remove(MGL.obj);MGL.obj=null;}},120000);
+}
+function mglCrash(){
+  MGL.st='down';MGL.on=false;MGL.k={};msHud(null);MS.st='dead';PL.noLandT=0;
+  try{sfxBreak();sfxPlay('bodydrop',1);}catch(e){}
+  const was=MN.dead;try{mnDie('YOU CRASHED',MS_CRASH,true);}catch(e){}MN.dead=was;
+  setTimeout(()=>{if(MGL.obj&&MGL.obj.parent){MGL.obj.parent.remove(MGL.obj);MGL.obj=null;}},3000);
+}
+// the glider's own keys: while you're in it, R F W S A D and X are its controls and nothing else's (back to normal once you land)
+window.addEventListener('keydown',e=>{
+  if(!MGL.on||!running)return;const k=(e.key||'').toLowerCase();if(k.length!==1||'rfwsadx'.indexOf(k)<0)return;
+  const ae=document.activeElement;if(ae&&(/^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName)||ae.isContentEditable))return;
+  e.preventDefault();e.stopImmediatePropagation();
+  if(k==='x'){if(!e.repeat){MGL.view=MGL.view==='in'?'out':'in';try{toastEv(MGL.view==='in'?'VIEW — INSIDE':'VIEW — BEHIND');}catch(er){}}return;}
+  MGL.k[k]=1;},true);
+window.addEventListener('keyup',e=>{const k=(e.key||'').toLowerCase();if(MGL.k&&MGL.k[k])MGL.k[k]=0;},true);
+window.addEventListener('blur',()=>{MGL.k={};});
+function mglEnd(quiet){MGL.on=false;MGL.st=null;MGL.k={};if(MGL.glow&&MGL.glow.parent)MGL.glow.parent.remove(MGL.glow);MGL.glow=null;if(MGL.obj&&MGL.obj.parent)MGL.obj.parent.remove(MGL.obj);MGL.obj=null;if(!quiet)msHud(null);}
+// v45: the Moon page of the Tab keys menu
+function msHelp(){
+  if(MGL.on&&MGL.st!=='down')return 'GLIDER\n\nA / D    turn\nR / F    nose up / down\nW / S    small tilt up / down\nX        inside / behind view\nMOUSE    look around\n\nNo engine: it sinks slowly the whole way.\nNose down for speed. Land level and gently.';
+  if(!PL.on||PL.id!=='moon')return null;
+  if(PL.rv.on)return 'MOON ROVER\n\nW / S    drive\nA / D    steer\nSHIFT    faster       SPACE  brake\nX        cabin / outside view\nR        radio on / off\nT        next station\nQ        get out';
+  return 'THE MOON\n\nWASD     walk          MOUSE  look\nSHIFT    run           SPACE  jump\nR        radio on / off\nQ        rover\nENTER    gold door (at the base)\nB        back to the base\nF        fly off\nJ        board the shuttle (beside it)\nBACKSPACE  first / third person\n\nIN THE STORY\nV        Moon TV on / off (at the screen)\nG        green glow (once it\'s given to you)\nENTER    the glider (once it lands)\n(Q, B and F don\'t work during the story)';
+}
+function msTickSafe(dt){if(MS.off)return;try{msTick(dt);}catch(e){v40Fail('moon story',MS,e,()=>{msLeave();try{msHud(null);}catch(_){}});}}
+
 
 // ══════════════════════════════════════════════════════════════════════
 // THE WIREFRAME MAN (v38): you, everywhere. Walks, runs, stops, hovers, flies (Superman), sits in the cockpit seats.
@@ -9935,7 +10726,7 @@ class WireMan{
     const X=WireMan.X,Z=WireMan.Z,Y=WireMan.Y,K=this.k,e=(cur,tgt,r)=>cur+(tgt-cur)*Math.min(1,dt*r);
     const sp=st.mode==='ground'?Math.max(0,st.speed||0):0;
     K.move=e(K.move,Math.min(1,sp/0.9),6);K.run=e(K.run,Math.max(0,Math.min(1,(sp-2)/3.5)),4);
-    K.fly=e(K.fly,st.mode==='fly'?1:0,3.5);K.hover=e(K.hover,st.mode==='hover'?1:0,3.5);K.seat=st.mode==='seat'?1:e(K.seat,0,6);
+    K.fly=e(K.fly,st.mode==='fly'?1:0,3.5);K.hover=e(K.hover,st.mode==='hover'?1:0,3.5);K.seat=st.mode==='seat'?1:e(K.seat,0,6);K.flail=e(K.flail||0,st.flail?1:0,8);
     K.lean=e(K.lean,Math.max(-1,Math.min(1,(st.turn||0)*0.6)),3);
     this.magT=Math.max(0,this.magT-dt);K.mag=e(K.mag,this.magT>0.3?1:0,this.magT>0.3?14:7);
     this.steerK=e(this.steerK||0,Math.max(-1,Math.min(1,st.steer||0)),8);
@@ -9982,6 +10773,11 @@ class WireMan{
       // both hands on the joystick, low and centred, a little apart
       this._rot('upper_arm'+sd,X,-0.22*sk*G.stick);this._rot('upper_arm'+sd,Z,-sg*WM_HAND.stick.z*sk*G.stick);this._rot('forearm'+sd,X,-0.8*sk*G.stick);this._rot('forearm'+sd,Y,-sg*0.5*sk*G.stick);}
     this._rot('spine001',X,(-0.08+0.62*G.bars)*sk);
+    // v47c: falling off a slide: arms windmilling, legs kicking
+    const fl=K.flail;
+    if(fl>0.001)for(const [sd,o,sg] of [['L',0,1],['R',Math.PI,-1]]){
+      this._rot('upper_arm'+sd,X,(-1.5+1.3*S(t*9+o))*fl);this._rot('upper_arm'+sd,Z,sg*(0.8+0.35*S(t*7+o))*fl);this._rot('forearm'+sd,X,(-0.5-0.4*S(t*11+o))*fl);
+      this._rot('thigh'+sd,X,(-0.45+0.6*S(t*8+o))*fl);this._rot('shin'+sd,X,(0.6+0.45*S(t*8+o+1.1))*fl);}
     // the magic hand: right arm up in front, palm open towards what you're using
     const mg=K.mag;
     if(mg>0.001){this._rot('upper_armR',X,-1.72*mg,1);this._rot('upper_armR',Z,0.22*mg,1);this._rot('forearmR',X,-0.18*mg,1);this._rot('handR',X,0.9*mg,1);}
@@ -10008,6 +10804,7 @@ window.addEventListener('keydown',e=>{
   if(k==='v'||k==='.'||(car.on&&(k==='r'||k==='t')))wmMagic(); // v42: not on E (in the map E exits)
 },true);
 function wmState(){ // what you're doing decides his pose, which way is up, where his eyes are, and whether he shows
+  if(MGL.on)return null; // v44: in the glider, the camera's outside
   if(sh.state==='on'){
     if(sh.crash||sh.thrown||sh.dream||sh.home)return null;
     if(sh.eva)return {k:'eva',up:_wmU.set(0,1,0).applyQuaternion(camera3.quaternion)};
@@ -10029,7 +10826,8 @@ function wmState(){ // what you're doing decides his pose, which way is up, wher
   if(MN.pl)return null;
   if(MR.out)return {k:'air',up:_wmU.copy(gUp)};
   if(MR.ride){const t=MR.tl;if(t&&!t.sit&&MR.train)return {k:'trainwalk',up:_wmU.copy(gUp)};return {k:'seat',grip:'lap',up:_wmU.copy(gUp),fwd:_mrF.clone()};}
-  if(SL.ride||GD.ride)return {k:'seat',grip:'lap',up:_wmU.copy(gUp)};
+  if(SL.ride){if(SL.ride.st==='fly')return {k:'air',flail:1,up:_wmU.copy(gUp)};return null;} // v47c: on a slide your body's hidden; thrown off, it's back, flailing
+  if(GD.ride)return {k:'seat',grip:'lap',up:_wmU.copy(gUp)};
   return {k:'foot',up:_wmU.copy(gUp)};
 }
 function wmFrame0(dt){
@@ -10070,7 +10868,7 @@ function wmFrame0(dt){
   if(!WM.rqOK||st.k==='seat'||WM.lastK!==st.k){WM.rq.copy(_wmQ);WM.rqOK=true;}else WM.rq.slerp(_wmQ,Math.min(1,dt*10));
   WM.lastK=st.k;
   man.root.quaternion.copy(WM.rq);
-  man.update(dt,{mode,grip:st.grip,speed:Math.min(speed,8),turn:mode==='ground'?yawRate:0,steer:st.steer||0});
+  man.update(dt,{mode,grip:st.grip,speed:Math.min(speed,8),turn:mode==='ground'?yawRate:0,steer:st.steer||0,flail:!!st.flail});
   // stand him so his eyes are exactly where the camera is
   man.root.position.set(0,0,0);man.root.updateMatrixWorld(true);
   const eo=man.eye(new THREE3.Vector3());man.root.position.copy(eye).sub(eo);
@@ -10379,7 +11177,7 @@ function mimTick(dt){
 function mimTickSafe(dt){if(MJY.off)return;try{mimTick(dt);}catch(e){v40Fail('mimic journey',MJY,e,()=>{if(MJY.grp)MJY.grp.visible=false;});}}
 window.Tiles3D={
   enter(opts){
-    ensureRenderer();clearTiles();clearBillboardVideo();geoBBClear();ytBBClear();carReset();leafReset();try{mrReset();}catch(e){}try{bchDispose();}catch(e){}crouch=false;crouchK=0;
+    ensureRenderer();clearTiles();clearBillboardVideo();geoBBClear();ytBBClear();carReset();leafReset();try{mrReset();}catch(e){}try{msReset();}catch(e){}try{if(PL.on)plWalkEnd();plGndDrop();}catch(e){}try{bchDispose();}catch(e){}crouch=false;crouchK=0;
     running=true;ready=false;lastT=performance.now();
     look={h:0,p:0};move={f:0,b:0,l:0,r:0,run:false};
     setSuperSpeed(false); // never carry super speed in from a previous session
@@ -10479,6 +11277,8 @@ window.Tiles3D={
     running=false;
     try{carReset();}catch(e){}
     try{mrReset();}catch(e){}
+    try{msReset();}catch(e){}
+    try{if(PL.on)plWalkEnd();plGndDrop();}catch(e){} // v44: leaving the map (a death on the Moon too) always ends Moon walking, or its keys stay captured
     try{shReset();}catch(e){}
     if(canvas3)canvas3.style.display='none';
     document.getElementById('tilesLoading').style.display='none';
@@ -10521,7 +11321,7 @@ window.Tiles3D={
   setHandbrake(b){car.hb=!!b;},toggleHunters,
   setFly(f){if(car.on)return;flyMode3=!!f;},
   toggleCar,carCam:carCamNext,isRoving(){return PL.on&&PL.rv.on;},isDriving(){return car.on;},
-  toggleShuttle,shuttleInteract:shInteract,setShuttleLevel:shSetLevel,shuttleArea:shGoArea,shuttlePitch:shPitchKeys,shuttleCam:shCamNext,shuttleSeat:shSeatNext,shuttleHome:shHomeStart,shuttleLock:shLockToggle,shuttleNum:shNum,isInShuttle:shIsOn,summonGiant(){return gaSummon();},monorail(){return mrToggle();},monorailSit(){return mrSit();},monorailTV(){return mvToggle();},monorailWindow(){return mvWindow();},monorailPrompt(){return mvPrompt();},monorailStill(){return MV.still||0;},monorailSitting(){return !!(MR.ride&&MR.tl.sit);},monster(k){return mnSummon(k);},isOnMonorail(){return !!MR.ride;},isOnSpacewalk(){return sh.state==='on'&&!!sh.eva;},getShuttleArrow,toggleBike,summonBoxhead(){return bxSummon(true);},setBikeLean(v){car.leanK=v;},autopilotTo:apStart,isAutopilot(){return AP.on;},isOnBike(){return car.on&&car.kind==='bike';},isCaught(){return !!SJ.catch;},getMapCredits(){const o=[];try{if(tiles&&!onB)tiles.getAttributions(o);}catch(_){}try{if(onB&&tilesB)tilesB.getAttributions(o);}catch(_){}return o.filter(a=>a&&a.type==='string'&&a.value).map(a=>a.value).join(' · ');},getShuttleHelp(){return sh.state==='on'?(sh.helpTxt||''):'';},setShuttleLook:shSetLook,identifyPart:shIdentify,getCarSpeed(){return car.on?Math.abs(car.v)*3.6:0;},getCarTurbo(){return car.on?(car.tb||0):0;},
+  toggleShuttle,shuttleInteract:shInteract,setShuttleLevel:shSetLevel,shuttleArea:shGoArea,shuttlePitch:shPitchKeys,shuttleCam:shCamNext,shuttleSeat:shSeatNext,shuttleHome:shHomeStart,shuttleLock:shLockToggle,shuttleNum:shNum,isInShuttle:shIsOn,moonHelp:()=>{try{return msHelp();}catch(e){return null;}},nearMoon:()=>{try{const b=SS_BY.moon;return !!(b&&ss.posOK&&camera3&&camera3.position.distanceTo(b.c)-b.R<5e7);}catch(e){return false;}},summonGiant(){return gaSummon();},monorail(){return mrToggle();},monorailSit(){return mrSit();},monorailTV(){return mvToggle();},monorailWindow(){return mvWindow();},monorailPrompt(){return mvPrompt();},monorailStill(){return MV.still||0;},monorailSitting(){return !!(MR.ride&&MR.tl.sit);},monster(k){return mnSummon(k);},isOnMonorail(){return !!MR.ride;},isOnSpacewalk(){return sh.state==='on'&&!!sh.eva;},getShuttleArrow,toggleBike,summonBoxhead(){return bxSummon(true);},setBikeLean(v){car.leanK=v;},autopilotTo:apStart,isAutopilot(){return AP.on;},isOnBike(){return car.on&&car.kind==='bike';},isCaught(){return !!SJ.catch;},getMapCredits(){const o=[];try{if(tiles&&!onB)tiles.getAttributions(o);}catch(_){}try{if(onB&&tilesB)tilesB.getAttributions(o);}catch(_){}return o.filter(a=>a&&a.type==='string'&&a.value).map(a=>a.value).join(' · ');},getShuttleHelp(){return sh.state==='on'?(sh.helpTxt||''):'';},setShuttleLook:shSetLook,identifyPart:shIdentify,getCarSpeed(){return car.on?Math.abs(car.v)*3.6:0;},getCarTurbo(){return car.on?(car.tb||0):0;},
   isFly(){return flyMode3;},
   // 0 = jump to 300 km above Mirror Earth (always on), 9 = debug-only jump 45,000 km up
   warp(kind,altM,dir){
@@ -10609,6 +11409,694 @@ window.Tiles3D={
   evDebug,evCycleWeather,isEventActive(){return !!EV.big||FL.on||BOOM.on;},
   toggleHyper,toggleHyper2,toggleHyper3,toggleHyperK,isHyperActive,getTelemetry,getExitArrow,setSkyMode,getSkyMode,addLookDelta,takeSync,levelOut
 };
+
+// ══════════════════════════════════════════════════════════════════════
+// v46/v47/v47b/v47c THREE NEW EARTH TVs: Cold Chain (Patagonia peak), Expiration Date (the salt warehouses, Lübeck),
+// Smirkest (the roof by the Leaning Tower, Pisa). Their own copy of the TV formula (no legs), kept apart
+// from YT_ALL: the existing TVs are untouched. They join the press-V system by wrapping the yt* helpers
+// (each wrapper calls the original first). If anything here keeps erroring it switches itself off.
+const E5={off:false,err:0,ac:null,font:null};
+const E5_VAMP='https://morning-bread-c5ed.internetsux123.workers.dev/';
+const E5_TV=[
+ {id:'cc',title:'COLD CHAIN',col:'#bfe6ff',yt:'9jkRylluJII',W:48,H:27,lat:-50.45124,lon:-73.22663,hdg:96,
+  say:["Cold Chain, by Earthling Official. The screen's floating off the edge of the peak. Walk up and press V.","Feel that wind? Cold Chain is on the screen out over the drop. Press V when you're on the peak."]},
+ {id:'ed',title:'EXPIRATION DATE',col:'#ff8a8a',yt:'93Kyx1C6TL0',W:14,H:7.9,lat:53.86593,lon:10.68065,hdg:268,
+  say:["These are the salt warehouses from Nosferatu, 1922. Expiration Date is on the wall. Press V, and keep an eye on the water.","Lübeck. Orlok carried his coffin into these warehouses a hundred years ago. Expiration Date is on the wall. Press V."]},
+ {id:'sm',title:'SMIRKEST',col:'#ffd24a',file:'https://archive.org/download/smirkest-official-oswald-music-video-576p/Smirkest%20%28Official%20Oswald%20Music%20Video%29-%28576p%29.mp4',W:48,H:27,lat:43.72254,lon:10.39693,hdg:290,
+  say:["Smirkest, by Earthling Official. Get up on the roof by the tower and press V. Then watch the sky.","The screen by the Leaning Tower is playing Smirkest. It leans too. Press V on the roof and keep looking up."]}
+];
+for(const B of E5_TV)Object.assign(B,{on:false,mesh:null,css:null,wrap:null,ov:null,ifr:null,vid:null,playing:false,said:false,snapT:0,snaps:0,
+  up:new THREE3.Vector3(),c:new THREE3.Vector3(),fwd:new THREE3.Vector3(),eye:new THREE3.Vector3(),yt0:0,ytT:null,ytAt:0,fx:null});
+const _e5a=new THREE3.Vector3(),_e5b=new THREE3.Vector3(),_e5c=new THREE3.Vector3(),_e5d=new THREE3.Vector3(),_e5q=new THREE3.Quaternion();
+function e5Fail(e){E5.err++;console.warn('[v46 tvs]',e);if(E5.err>20){E5.off=true;try{e5ClearAll();}catch(_){}}}
+function e5Basis(lat,lon){ // up, north, east at a spot, in the scene's frame
+  const m=tiles.group.matrixWorld,f=lat*SS_D2R,l=lon*SS_D2R;
+  return{up:new THREE3.Vector3(Math.cos(f)*Math.cos(l),Math.cos(f)*Math.sin(l),Math.sin(f)).transformDirection(m),
+    n:new THREE3.Vector3(-Math.sin(f)*Math.cos(l),-Math.sin(f)*Math.sin(l),Math.cos(f)).transformDirection(m),
+    e:new THREE3.Vector3(-Math.sin(l),Math.cos(l),0).transformDirection(m)};}
+function e5Dir(Bs,deg,out){const h=deg*SS_D2R;return (out||new THREE3.Vector3()).copy(Bs.n).multiplyScalar(Math.cos(h)).addScaledVector(Bs.e,Math.sin(h)).normalize();}
+function e5Ground(lat,lon,up){ // the top surface at a spot (a roof, a peak, the water): looked for from well above
+  const p=shEcef(lat,lon,300,new THREE3.Vector3()).applyMatrix4(tiles.group.matrixWorld);
+  const h=carRay(p.clone().addScaledVector(up,3000),up.clone().negate(),6000);return h?h.point.clone():null;}
+function e5Face(B){return Math.max(0,camera3.position.distanceTo(B.c)-B.W/2);}
+// ── the screen itself: a copy of the TV formula
+function e5Build(B){
+  const Bs=e5Basis(B.lat,B.lon);B.up.copy(Bs.up);B.bs=Bs;
+  const wrap=document.createElement('div');
+  wrap.style.cssText='position:relative;width:1280px;height:720px;background:#000;overflow:hidden;pointer-events:none;';
+  const ov=document.createElement('div');
+  ov.style.cssText='position:absolute;left:0;top:0;width:1280px;height:720px;display:flex;flex-direction:column;align-items:center;justify-content:center;background:radial-gradient(ellipse at center,#1b1b1b 0%,#000 75%);color:#e8eef5;font-family:monospace;text-align:center;';
+  ov.innerHTML='<div style="font-size:150px;line-height:1;color:'+B.col+'">▶</div><div style="font-size:96px;font-weight:700;letter-spacing:14px;margin-top:20px;color:'+B.col+'">'+B.title+'</div><div style="font-size:38px;letter-spacing:8px;margin-top:22px;opacity:.85">EARTHLING OFFICIAL · PRESS V</div>';
+  wrap.appendChild(ov);
+  const mesh=new THREE3.Mesh(new THREE3.PlaneGeometry(B.W+1,B.H+1),new THREE3.MeshBasicMaterial({color:0x080808,side:THREE3.DoubleSide}));
+  const css=new CSS3DObject(wrap);css.scale.set(B.W/1280,B.H/720,1);
+  mesh.visible=false;css.visible=false; // shown once it has found its place
+  scene3.add(mesh);cssScene3.add(css);
+  Object.assign(B,{on:true,mesh,css,wrap,ov,ifr:null,vid:null,snapT:0,snaps:0,placed:false});
+  if(B.id==='cc')e5FrostMake(B);
+}
+function e5Place(B){ // where each one goes; repeats while the map sharpens
+  const Bs=B.bs,up=B.up,g=e5Ground(B.lat,B.lon,up);if(!g)return;
+  B.eye.copy(g).addScaledVector(up,EYE_H);const fwd=e5Dir(Bs,B.hdg,B.fwd);
+  if(B.id==='cc'){ // v47: 25 m out over the drop from the peak (was 15), middle 3 m above eye height, facing you
+    B.c.copy(B.eye).addScaledVector(fwd,25).addScaledVector(up,3);B.n=fwd.clone().negate();
+  }else if(B.id==='sm'){ // 34 m out, 10 m left, middle 22 m above your feet, square to the view
+    const right=_e5a.crossVectors(fwd,up).normalize();
+    B.c.copy(g).addScaledVector(fwd,34).addScaledVector(right,-10).addScaledVector(up,22);
+    const to=_e5b.copy(g).sub(B.c);to.addScaledVector(up,-to.dot(up)).normalize();B.n=to.clone();
+  }else{ // Lübeck: flat on the pointed-gable building just left of the tall stepped one, sized to its width
+    if(!e5PlaceWall(B,g,fwd))return;
+  }
+  const look=_e5c.copy(B.c).add(B.n);
+  for(const o of [B.mesh,B.css]){o.up.copy(up);o.position.copy(B.c);o.lookAt(look);}
+  B.css.position.addScaledVector(B.n,0.08);B.q0=B.css.quaternion.clone();
+  B.mesh.visible=true;B.css.visible=true;B.placed=true;
+  if(B.fx&&B.fx.place)B.fx.place(B);
+}
+function e5PlaceWall(B,g,fwd){
+  const up=B.up,Bs=B.bs,eye=B.eye;
+  const ray=deg=>{const d=e5Dir(Bs,deg);const h=carRay(eye,d,250);return h?h.point.clone():null;};
+  const mid=ray(B.hdg+1.1),a=ray(B.hdg+1.1-3),b=ray(B.hdg+1.1+3);if(!mid||!a||!b)return false;
+  const D=mid.distanceTo(eye);if(D<8||D>200)return false;
+  const along=_e5a.copy(b).sub(a);along.addScaledVector(up,-along.dot(up));if(along.lengthSq()<1e-4)return false;along.normalize();
+  const n=new THREE3.Vector3().crossVectors(up,along).normalize();if(n.dot(_e5b.copy(eye).sub(mid))<0)n.negate(); // the wall's face, toward you
+  // the building's width: 19.1° of your view from where you stand (measured from your screenshot), kept a little inside its edges
+  const W=Math.max(6,Math.min(30,2*D*Math.tan(9.55*SS_D2R)*0.9)),H=W*27/48;
+  // its foot: the ground at the wall
+  const foot=e5Ground2(mid.clone().addScaledVector(n,1.0),up)||mid;
+  const baseUp=foot.clone().sub(eye).dot(up); // foot height relative to your eye
+  // middle about halfway up the building: 7° up from your eye (your mockup), never low enough to cover the doors
+  let cUp=D*Math.tan(7*SS_D2R);cUp=Math.max(cUp,baseUp+4.5+H/2);
+  B.c.copy(mid).addScaledVector(up,cUp-mid.clone().sub(eye).dot(up)).addScaledVector(n,0.3);
+  if(B.W!==W){B.W=W;B.H=H;B.mesh.geometry.dispose();B.mesh.geometry=new THREE3.PlaneGeometry(W+0.6,H+0.6);B.css.scale.set(W/1280,H/720,1);}
+  B.n=n;B.wallFoot=foot;B.along=along.clone();B.D=D;
+  if(!B.fx)B.fx=e5VampFx();
+  return true;
+}
+function e5Ground2(p,up){const h=carRay(p.clone().addScaledVector(up,40),up.clone().negate(),120);return h?h.point.clone():null;}
+function e5Stop(B){
+  B.playing=false;if(!B.wrap)return;
+  if(B.ifr){try{B.ifr.src='about:blank';B.wrap.removeChild(B.ifr);}catch(e){}B.ifr=null;}
+  if(B.vid){try{B.vid.pause();B.vid.removeAttribute('src');B.vid.load();B.wrap.removeChild(B.vid);}catch(e){}B.vid=null;}
+  B.ov.style.display='flex';B.ytT=null;
+  if(B.fx&&B.fx.stop)B.fx.stop(B);
+}
+function e5Play(B){
+  B.playing=true;B.ov.style.display='none';B.yt0=performance.now();B.ytT=null;
+  if(B.file){
+    const v=document.createElement('video');v.playsInline=true;v.controls=false;v.preload='auto';
+    v.style.cssText='position:absolute;left:0;top:0;width:1280px;height:720px;background:#000;';
+    v.addEventListener('ended',()=>{e5Stop(B);});
+    v.src=B.file;v.muted=false;B.wrap.appendChild(v);B.vid=v;v.play().catch(()=>{});
+  }else{
+    const ifr=document.createElement('iframe');
+    ifr.allow='autoplay; encrypted-media; picture-in-picture; fullscreen';ifr.referrerPolicy='strict-origin-when-cross-origin';ifr.setAttribute('allowfullscreen','');
+    ifr.style.cssText='position:absolute;left:0;top:0;width:1280px;height:720px;border:0;pointer-events:auto;background:#000;'; // Esc frees the mouse, then the YouTube buttons work
+    ifr.src='https://www.youtube.com/embed/'+B.yt+'?autoplay=1&rel=0&modestbranding=1&playsinline=1&fs=1&vq=hd720&enablejsapi=1&origin='+encodeURIComponent(location.origin);
+    ifr.addEventListener('load',()=>{const ping=()=>{try{ifr.contentWindow.postMessage(JSON.stringify({event:'listening',id:B.id,channel:'widget'}),'*');}catch(e){}};ping();setTimeout(ping,1500);setTimeout(ping,4000);});
+    B.wrap.appendChild(ifr);B.ifr=ifr;
+  }
+  if(B.fx&&B.fx.play)B.fx.play(B);
+  return true;
+}
+function e5Time(B){ // where the video is up to, in seconds
+  if(B.vid)return B.vid.currentTime||0;
+  if(B.ytT!==null)return B.ytT+(performance.now()-B.ytAt)/1000*(B.ytPlay===false?0:1);
+  return (performance.now()-B.yt0)/1000-1.5; // no word from YouTube: count from when it started
+}
+window.addEventListener('message',e=>{try{if(!/youtube/.test(e.origin||''))return;
+  const B=E5_TV.find(x=>x.ifr&&x.ifr.contentWindow===e.source);if(!B)return;
+  const d=typeof e.data==='string'?JSON.parse(e.data):e.data;if(!d)return;
+  if(d.event==='infoDelivery'&&d.info){if(typeof d.info.duration==='number'&&d.info.duration>0)B.ytDur=d.info.duration;if(typeof d.info.currentTime==='number'){B.ytT=d.info.currentTime;B.ytAt=performance.now();}if(typeof d.info.playerState==='number'){B.ytPlay=d.info.playerState===1;if(d.info.playerState===0)e5Ended(B);}}
+  if(d.event==='onStateChange'){B.ytPlay=d.info===1;if(d.info===0)e5Ended(B);}
+}catch(_){}});
+function e5Ended(B){if(B.endQ||!B.playing)return;B.endQ=1;setTimeout(()=>{B.endQ=0;if(B.playing)e5Stop(B);},1500);} // v47c: the video's over: the screen closes (and in Lübeck the boat pushes off)
+function e5Clear(B){
+  if(!B.on)return;e5Stop(B);
+  if(B.fx&&B.fx.clear)B.fx.clear(B);
+  if(B.id==='ed'){try{e5WaterOff();e5BoatHint(false);}catch(e){}}
+  if(scene3)scene3.remove(B.mesh);if(cssScene3)cssScene3.remove(B.css);
+  try{B.mesh.geometry.dispose();B.mesh.material.dispose();}catch(e){}
+  Object.assign(B,{on:false,mesh:null,css:null,wrap:null,ov:null,ifr:null,vid:null,placed:false});
+}
+function e5ClearAll(){for(const B of E5_TV)e5Clear(B);}
+const E5_VR={cc:45,ed:70,sm:55}; // v47: press V only from close up: metres from you to the middle of the screen (Lübeck's viewing spot is 55 m away)
+function e5Near(){if(!camera3)return null;let n=null,bd=1e18;for(const B of E5_TV){if(!B.on||!B.placed)continue;if(camera3.position.distanceTo(B.c)>E5_VR[B.id])continue;const d=e5Face(B);if(d<bd){bd=d;n=B;}}return n?{B:n,d:bd}:null;}
+function e5Update(dt){
+  if(E5.off)return;
+  if(!ready||onB||!tiles){e5ClearAll();return;}
+  for(const B of E5_TV){
+    const d=apDist(telem.lat,telem.lon,B.lat,B.lon);
+    if(d>4000){if(B.on)e5Clear(B);B.said=false;continue;}
+    if(!B.on){try{e5Build(B);}catch(e){e5Fail(e);}continue;}
+    B.snapT-=dt;if(B.snapT<=0){B.snapT=B.snaps<15?1:4;B.snaps++;try{e5Place(B);}catch(e){e5Fail(e);}}
+    if(B.playing&&d>2500)e5Stop(B);
+    if(!B.said&&d<600){B.said=true;try{alSay(B.say[Math.floor(Math.random()*B.say.length)]);}catch(e){}}
+    if(B.placed&&B.fx&&B.fx.tick){try{B.fx.tick(B,dt,d);}catch(e){e5Fail(e);}}
+  }
+  try{const Bd=E5_TV[1];e5WaterTick(dt,Bd);e5RideWatch();e5BoatHint(Bd.on&&e5CanBoard());
+    if(Bd.playing&&Bd.ifr&&Bd.ytDur&&e5Time(Bd)>=Bd.ytDur-0.25)e5Ended(Bd);}catch(e){e5Fail(e);} // v47: Lübeck: the red water, the boat
+}
+// ── join the press-V system: every wrapper asks the old one first, so the old TVs behave exactly as before
+{const _d=ytBBDist,_t=ytBBToggle,_np=ytNearPlaying,_ap=ytAnyPlaying,_u=ytBBUpdate,_c=ytBBClear;
+ const mineFirst=()=>{const m=e5Near();if(!m)return null;const o=_d();return (o===null||m.d<o)?m:null;};
+ ytBBDist=function(){const o=_d(),m=e5Near();if(!m)return o;return o===null?m.d:Math.min(o,m.d);};
+ ytBBToggle=function(){const m=mineFirst();if(!m)return _t();const B=m.B;if(B.playing){e5Stop(B);return false;}return e5Play(B);};
+ ytNearPlaying=function(){const m=mineFirst();return m?!!m.B.playing:_np();};
+ ytAnyPlaying=function(){return _ap()||E5_TV.some(B=>B.playing);};
+ ytBBClear=function(){_c();try{e5ClearAll();}catch(e){}};
+ ytBBUpdate=function(dt){_u(dt);
+   try{e5Update(dt);}catch(e){e5Fail(e);}
+   try{if(msTvR&&!msOn()){if(msTvR.domElement.style.display!=='none')msTvR.domElement.style.display='none';if(MS.vidEl)msVideoClose();}}catch(e){} // v46: the Moon TV's layer goes when you leave the Moon
+ };}
+
+// ── COLD CHAIN: frost on the frame, cold mist rolling off it, and a howling wind that fades when the video starts
+function e5FrostTex(){
+  const c=document.createElement('canvas');c.width=1024;c.height=640;const x=c.getContext('2d');
+  const bw=40,top=20,W=1024,Hh=600; // frame band; the bottom 40px of the canvas holds the icicles
+  x.clearRect(0,0,W,640);
+  const g=x.createLinearGradient(0,0,0,Hh);g.addColorStop(0,'rgba(235,248,255,0.95)');g.addColorStop(1,'rgba(190,225,250,0.9)');
+  x.fillStyle=g;x.fillRect(0,0,W,bw);x.fillRect(0,Hh-bw,W,bw);x.fillRect(0,0,bw,Hh);x.fillRect(W-bw,0,bw,Hh);
+  // frost crystals creeping in from the band
+  for(let i=0;i<1400;i++){const side=Math.random()*4|0;let px,py;
+    if(side===0){px=Math.random()*W;py=bw+Math.random()**2*70;}else if(side===1){px=Math.random()*W;py=Hh-bw-Math.random()**2*70;}
+    else if(side===2){px=bw+Math.random()**2*70;py=Math.random()*Hh;}else{px=W-bw-Math.random()**2*70;py=Math.random()*Hh;}
+    x.strokeStyle='rgba(230,246,255,'+(0.15+Math.random()*0.5)+')';x.lineWidth=1+Math.random()*1.5;const l=4+Math.random()*14,a=Math.random()*Math.PI;
+    x.beginPath();x.moveTo(px-Math.cos(a)*l,py-Math.sin(a)*l);x.lineTo(px+Math.cos(a)*l,py+Math.sin(a)*l);x.stroke();}
+  // sparkle
+  for(let i=0;i<500;i++){x.fillStyle='rgba(255,255,255,'+Math.random()+')';const s=Math.random()*2.5;
+    const onB=Math.random();const px=Math.random()*W,py=onB<0.5?(Math.random()<0.5?Math.random()*bw:Hh-bw+Math.random()*bw):Math.random()*Hh;x.fillRect(px,py,s,s);}
+  // icicles hanging off the bottom edge
+  for(let px=bw;px<W-bw;px+=10+Math.random()*16){const L=8+Math.random()**1.6*38,w=3+Math.random()*6;
+    const ig=x.createLinearGradient(0,Hh,0,Hh+L);ig.addColorStop(0,'rgba(225,245,255,0.95)');ig.addColorStop(1,'rgba(200,235,255,0.1)');
+    x.fillStyle=ig;x.beginPath();x.moveTo(px-w/2,Hh-2);x.lineTo(px+w/2,Hh-2);x.lineTo(px,Hh+L);x.closePath();x.fill();}
+  // the middle stays clear (the screen sits there)
+  x.clearRect(bw+70,bw+70,W-2*(bw+70),Hh-2*(bw+70));
+  const t=new THREE3.CanvasTexture(c);return t;
+}
+function e5MistTex(){const c=document.createElement('canvas');c.width=c.height=64;const x=c.getContext('2d'),g=x.createRadialGradient(32,32,0,32,32,32);
+  g.addColorStop(0,'rgba(235,245,255,0.55)');g.addColorStop(0.5,'rgba(220,235,250,0.18)');g.addColorStop(1,'rgba(220,235,250,0)');x.fillStyle=g;x.fillRect(0,0,64,64);return new THREE3.CanvasTexture(c);}
+function e5FrostMake(B){
+  const fr=new THREE3.Mesh(new THREE3.PlaneGeometry(B.W+3,(B.H+3)*640/600),new THREE3.MeshBasicMaterial({map:e5FrostTex(),transparent:true,depthWrite:false,side:THREE3.DoubleSide,fog:false}));
+  fr.renderOrder=3;scene3.add(fr);
+  const N=90,geo=new THREE3.BufferGeometry(),pos=new Float32Array(N*3);geo.setAttribute('position',new THREE3.BufferAttribute(pos,3));
+  const mist=new THREE3.Points(geo,new THREE3.PointsMaterial({map:e5MistTex(),size:9,transparent:true,depthWrite:false,opacity:0.5,sizeAttenuation:true,fog:false}));
+  mist.frustumCulled=false;mist.renderOrder=4;scene3.add(mist);
+  const P=[];for(let i=0;i<N;i++)P.push({age:Math.random()*8,life:6+Math.random()*4,x:0,y:0,z:0,vx:0,vy:0,vz:0});
+  B.fx={fr,mist,P,wind:null,windG:0,
+    place(B){fr.up.copy(B.up);fr.position.copy(B.c).addScaledVector(B.n,-0.05).addScaledVector(B.up,-(B.H+3)*(40/600)/2);fr.lookAt(_e5c.copy(fr.position).add(B.n));},
+    tick(B,dt,d){
+      // mist: born along the bottom and sides of the frame, drifting down and out
+      const r=_e5a.crossVectors(B.n,B.up).normalize();
+      for(let i=0;i<N;i++){const p=P[i];p.age+=dt;
+        if(p.age>p.life){p.age=0;p.life=6+Math.random()*4;const s=Math.random();
+          let ox,oy;if(s<0.6){ox=(Math.random()-0.5)*B.W;oy=-B.H/2-1;}else{ox=(Math.random()<0.5?-1:1)*(B.W/2+1);oy=(Math.random()-0.6)*B.H;}
+          _e5b.copy(B.c).addScaledVector(r,ox).addScaledVector(B.up,oy).addScaledVector(B.n,0.5+Math.random());p.x=_e5b.x;p.y=_e5b.y;p.z=_e5b.z;
+          _e5d.copy(B.up).multiplyScalar(-0.5-Math.random()*0.6).addScaledVector(B.n,0.3+Math.random()*0.5).addScaledVector(r,(Math.random()-0.5)*0.8);p.vx=_e5d.x;p.vy=_e5d.y;p.vz=_e5d.z;}
+        p.x+=p.vx*dt;p.y+=p.vy*dt;p.z+=p.vz*dt;pos[i*3]=p.x;pos[i*3+1]=p.y;pos[i*3+2]=p.z;}
+      geo.attributes.position.needsUpdate=true;
+      mist.material.size=7+2*Math.sin(performance.now()*0.0004);
+      // the wind: loud up on the peak, gone once the video plays
+      const want=B.playing?0:Math.max(0,Math.min(1,(700-d)/500))*0.55*(0.75+0.25*Math.sin(performance.now()*0.0007)*Math.sin(performance.now()*0.00023+1));
+      this.windG+=(want-this.windG)*Math.min(1,dt*(B.playing?0.6:1.2));
+      this.windSet(this.windG);
+    },
+    windSet(v){
+      if(!SFX.gate)v=0;
+      if(v<0.003&&!this.wind)return;
+      const c=sfxCtx();if(!c)return;
+      if(!this.wind){const b=SFX.buf['wind'];if(!b){sfxLoad('wind');return;}
+        const sr=c.createBufferSource();sr.buffer=b;sr.loop=true;sr.playbackRate.value=0.82;const g=c.createGain();g.gain.value=0;sr.connect(g);g.connect(SFX.master);sr.start(0,Math.random()*b.duration*0.9);this.wind={sr,g};}
+      this.wind.g.gain.value=v;
+      if(v<0.003){try{this.wind.sr.stop();}catch(e){}this.wind=null;}
+    },
+    clear(B){scene3.remove(fr);scene3.remove(mist);try{fr.geometry.dispose();fr.material.map.dispose();fr.material.dispose();geo.dispose();mist.material.map.dispose();mist.material.dispose();}catch(e){}
+      if(this.wind){try{this.wind.sr.stop();}catch(e){}this.wind=null;}B.fx=null;}
+  };
+}
+
+// ── EXPIRATION DATE: at 6:38 the vampire glides in standing in a boat, steps out onto the bank and creeps to the door (v46).
+// v47: the boat stays at the bank once it's in, and [8] beside it sits you in it. When the video ends the boat pushes off down
+// the canal by itself (about 4 minutes): he appears behind you, his hand comes down on your shoulder, through the tree caves to
+// the dark opening under the road, where he bites. THIS SCENE IS OVER, and you come to on the bank. Red-brown water rises a foot
+// over the video, and drains when you wake.
+const E5_ED={glide0:398,glide1:418,dur:470};
+const E5M={cache:{}};
+function e5Load(name,cb){
+  const C=E5M.cache[name];if(C){if(C.m)cb(C.m,C.anims);else if(!C.fail)C.wait.push(cb);else cb(null);return;}
+  const E=E5M.cache[name]={m:null,anims:null,wait:[cb],fail:false};
+  const L=new GLTFLoader();L.setMeshoptDecoder(MeshoptDecoder);
+  L.load(E5_VAMP+'models/'+name+(plTier()===2?'_ultra':'_lite')+'.glb',g=>{E.m=g.scene;E.anims=g.animations||[];
+    E.m.traverse(o=>{o.frustumCulled=false;if(o.material)(Array.isArray(o.material)?o.material:[o.material]).forEach(m=>{m.fog=false;});});
+    const w=E.wait;E.wait=[];w.forEach(f=>{try{f(E.m,E.anims);}catch(e){console.warn('[v46 vampire]',e);}});},
+    undefined,e=>{console.warn('[v46] model',name,e);E.fail=true;const w=E.wait;E.wait=[];w.forEach(f=>{try{f(null);}catch(_){}});});
+}
+function e5Fade(obj,a){obj.traverse(o=>{if(!o.material)return;(Array.isArray(o.material)?o.material:[o.material]).forEach(m=>{
+  if(m.userData.o0===undefined)m.userData.o0=m.opacity;m.transparent=a<0.999;m.opacity=m.userData.o0*a;m.depthWrite=a>=0.999;});});}
+function e5WaterProbe(q,up,ref){ // the water surface under q, near the height ref; null if there's none within a metre of it
+  const dn=up.clone().negate(),h=carRay(q.clone().addScaledVector(up,ref+4-q.dot(up)),dn,9);if(!h)return null;
+  let y=h.point.dot(up);if(y-ref>=0.45){const h2=carRay(h.point.clone().addScaledVector(up,-0.25),dn,6);if(!h2)return null;y=h2.point.dot(up);}
+  return Math.abs(y-ref)<1?y:null;}
+function e5Lift(){return Math.max(0.06,E5W.rise-0.12);} // the boat rides on the red water: never into the canal floor, never deeper than its sides
+function e5VampFx(){
+  const F={grp:null,boat:null,vroot:null,vamp:null,mix:null,acts:{},cur:null,bones:null,st:'idle',docked:false,dockFwd:null,P:null,
+    want(){return this.st!=='idle'||this.docked;},
+    ensure(B){
+      if(this.grp||this.loading)return;this.loading=true;
+      e5Load('rowboat',bm=>{e5Load('vampire',(vm,anims)=>{this.loading=false;if(!bm||!vm||!B.on)return;
+        // v47: an animated model has to be copied with its skeleton (SkeletonUtils), or his body stays tied to the original's bones
+        const grp=new THREE3.Group(),boat=bm.clone(true),vroot=new THREE3.Group(),vamp=SkeletonUtils.clone(vm);
+        grp.add(boat);vroot.add(vamp);scene3.add(grp);scene3.add(vroot);grp.visible=false;vroot.visible=false;
+        for(const o of [boat,vamp])o.traverse(n=>{n.frustumCulled=false;if(n.material)n.material=Array.isArray(n.material)?n.material.map(m=>m.clone()):n.material.clone();});
+        const mix=new THREE3.AnimationMixer(vamp),acts={};for(const c of anims)acts[c.name]=mix.clipAction(c);
+        if(acts.step_out){acts.step_out.setLoop(THREE3.LoopOnce);acts.step_out.clampWhenFinished=true;}
+        const bones={};vamp.traverse(o=>{if(o.isBone)bones[o.name.toLowerCase().replace(/[^a-z]/g,'')]=o;});
+        Object.assign(this,{grp,boat,vroot,vamp,mix,acts,cur:null,bones});});});
+    },
+    anim(n,fade){const a=this.acts[n];if(!a||this.cur===a)return;a.reset().play();if(this.cur)this.cur.crossFadeTo(a,fade||0.4,false);this.cur=a;},
+    frame(B,o,fwd){ // stand an object upright at o, facing fwd (models face +Z, up +Y)
+      const up=B.up,x=_e5a.crossVectors(up,fwd).normalize(),z=_e5b.crossVectors(x,up).normalize();
+      _e5q.setFromRotationMatrix(new THREE3.Matrix4().makeBasis(x,up,z));o.quaternion.copy(_e5q);},
+    path(B){ // across the canal to the bank under the screen
+      const n=B.n,up=B.up,foot=B.wallFoot,along=B.along;
+      // the water: the surface you're standing on; the bank: the first ground near the wall that's a step higher than the water
+      const water=e5Ground(B.lat,B.lon,up);if(!water)return null;
+      const wUp=water.clone().dot(up);let edge=Math.min(10,B.D*0.4);
+      for(let k=1;k<Math.min(30,B.D-2);k+=0.5){const p=e5Ground2(foot.clone().addScaledVector(n,k),up);if(p&&p.dot(up)<wUp+0.12){edge=k;break;}}
+      const land=foot.clone().addScaledVector(n,edge);land.addScaledVector(up,wUp-land.dot(up)); // at the water, by the bank
+      const end=land.clone().addScaledVector(n,1.1);              // alongside the bank
+      const start=end.clone().addScaledVector(along,45).addScaledVector(n,Math.min(7,B.D*0.25)); // coming down the canal from your right
+      const ctrl=end.clone().addScaledVector(along,16).addScaledVector(n,1.2);
+      // v47b: the water's real height, read at the dock, the bend and the start (looking under anything over it); the highest wins
+      let wTop=wUp;for(const q of [end,ctrl,start]){const h=e5WaterProbe(q,up,wUp);if(h!==null&&h>wTop)wTop=h;}
+      if(wTop!==wUp)for(const q of [land,end,start,ctrl])q.addScaledVector(up,wTop-wUp);
+      return{start,ctrl,end,land,foot,water:wTop,edge};},
+    boatAt(B,p,fwd){const g=this.grp;g.position.copy(p).addScaledVector(B.up,e5Lift()+Math.sin(performance.now()*0.0013)*0.03);this.frame(B,g,fwd);},
+    dock(P,B){this.docked=true;const f=P.end.clone().sub(P.ctrl);f.addScaledVector(B.up,-f.dot(B.up));if(f.lengthSq()<1e-6)f.copy(B.along).negate();this.dockFwd=f.normalize();},
+    play(B){this.ensure(B);},
+    stop(B){ // the video stopped: he's gone; the boat stays if it's in
+      if(this.docked){if(this.vroot&&!(E5R.on&&E5R.st!=='seat'))this.vroot.visible=false;this.st='docked';return;}
+      this.st='idle';if(this.grp){this.grp.visible=false;this.vroot.visible=false;}},
+    tick(B,dt,d){
+      if(E5R.on&&E5R.F===this&&E5R.st!=='seat')return; // the ride moves everything
+      this.ensure(B);if(!this.grp)return;
+      const P=this.P||(this.P=this.path(B));if(!P)return;
+      if(this.mix)this.mix.update(dt);
+      const g=this.grp,v=this.vroot,n=B.n,up=B.up;
+      const t=B.playing?e5Time(B):-1;
+      if(B.playing){const dur=B.ytDur||E5_ED.dur;E5W.want=Math.max(E5W.want,0.30*Math.max(0,Math.min(1,t/dur)));E5W.ref=P.water;E5W.on=true;}
+      if(!this.docked&&B.playing&&t>=E5_ED.glide1)this.dock(P,B); // in: from now on it waits at the bank
+      if(this.docked){g.visible=true;e5Fade(g,1);this.boatAt(B,P.end,this.dockFwd);}
+      if(!B.playing){if(this.docked)v.visible=false;else if(this.st!=='idle')this.stop(B);return;}
+      if(t<E5_ED.glide0-1){if(!this.docked){if(this.st!=='idle')this.stop(B);this.P=null;}else v.visible=false;return;}
+      if(t<E5_ED.glide1){ // gliding across, standing rigid in the boat
+        if(this.docked){v.visible=false;return;}
+        if(this.st!=='glide'){this.st='glide';this.anim('stand_boat',0.1);g.visible=true;v.visible=true;this.gone=0;}
+        const k=Math.max(0,(t-E5_ED.glide0)/(E5_ED.glide1-E5_ED.glide0)),e=1-Math.pow(1-k,2.2);
+        const p=_e5c.copy(P.start).multiplyScalar((1-e)*(1-e)).addScaledVector(P.ctrl,2*e*(1-e)).addScaledVector(P.end,e*e);
+        const tan=_e5d.copy(P.ctrl).sub(P.start).multiplyScalar(2*(1-e)).addScaledVector(_e5a.copy(P.end).sub(P.ctrl),2*e);tan.addScaledVector(up,-tan.dot(up));
+        if(tan.lengthSq()<1e-6)tan.copy(n).negate();tan.normalize();
+        this.boatAt(B,p,tan);
+        const turn=Math.max(0,Math.min(1,(t-(E5_ED.glide1-2))/2)),vf=_e5b.copy(tan).lerp(_e5a.copy(n).negate(),turn*turn*(3-2*turn)).normalize();
+        v.position.copy(g.position).addScaledVector(up,0.06);this.frame(B,v,vf);
+        const a=Math.min(1,(t-E5_ED.glide0+1)/2);e5Fade(g,a);e5Fade(v,a);this.walkP=null;
+      }else if(t<E5_ED.glide1+2.3){ // stepping out onto the bank
+        if(this.st!=='step'){this.st='step';this.anim('step_out',0.15);v.visible=true;e5Fade(v,1);this.gone=0;}
+        const f=_e5d.copy(n).negate();this.frame(B,v,f);v.position.copy(P.end);
+      }else if(t<E5_ED.glide1+40){ // creeping to the door, then gone inside
+        if(this.st!=='walk'){this.st='walk';this.anim('walk_stiff',0.3);this.walkP=P.end.clone().addScaledVector(n,-0.35);}
+        const to=_e5d.copy(P.foot).addScaledVector(n,-0.5).sub(this.walkP);to.addScaledVector(up,-to.dot(up));const left=to.length();
+        if(left>0.05){to.normalize();this.walkP.addScaledVector(to,Math.min(left,0.62*dt));}
+        const gr=e5Ground2(this.walkP,up);if(gr)this.walkP.addScaledVector(up,gr.dot(up)-this.walkP.dot(up));
+        v.position.copy(this.walkP);this.frame(B,v,_e5a.copy(n).negate());
+        if(left<0.3){this.gone=(this.gone||0)+dt;e5Fade(v,Math.max(0,1-this.gone));if(this.gone>1)v.visible=false;}else this.gone=0;
+      }else v.visible=false;
+    },
+    reset(){this.docked=false;this.P=null;this.st='idle';if(this.grp){this.grp.visible=false;this.vroot.visible=false;}},
+    clear(B){if(E5R.F===this)e5RideAbort();if(this.grp){scene3.remove(this.grp);scene3.remove(this.vroot);}this.grp=null;this.vroot=null;this.mix=null;this.acts={};this.cur=null;this.bones=null;this.st='idle';this.P=null;this.docked=false;}
+  };
+  return F;
+}
+
+// ── the red-brown water: one flat surface around you at the canal's level, rising a foot over the video (never shown in the boat)
+const E5W={mesh:null,rise:0,want:0,ref:0,on:false};
+// v47b: the game draws with a logarithmic depth buffer; without these lines the water was always sorted behind the canal (never seen)
+const E5W_VS='#include <common>\n#include <logdepthbuf_pars_vertex>\nvarying vec3 vW;void main(){vec4 w=modelMatrix*vec4(position,1.0);vW=w.xyz;gl_Position=projectionMatrix*viewMatrix*w;\n#include <logdepthbuf_vertex>\n}';
+const E5W_FS='#include <logdepthbuf_pars_fragment>\nuniform vec3 uC,uBp,uBx,uBz,uE,uN;uniform float uT,uBon,uR;varying vec3 vW;'+
+ 'float h1(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}'+
+ 'float nz(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.0-2.0*f);return mix(mix(h1(i),h1(i+vec2(1,0)),f.x),mix(h1(i+vec2(0,1)),h1(i+vec2(1,1)),f.x),f.y);}'+
+ 'void main(){\n#include <logdepthbuf_fragment>\nvec3 d=vW-uBp;if(uBon>0.5){float x=dot(d,uBx),z=dot(d,uBz)-0.14;if(x*x/(0.70*0.70)+z*z/(1.95*1.95)<1.0)discard;}'+
+ 'vec3 r=vW-uC;vec2 q=vec2(dot(r,uE),dot(r,uN));float e=1.0-smoothstep(uR*0.7,uR,length(q));'+
+ 'float n=nz(q*0.35+vec2(uT*0.05,uT*0.03))*0.6+nz(q*1.3-vec2(uT*0.11,-uT*0.07))*0.4;'+
+ 'vec3 c=mix(vec3(0.36,0.11,0.05),vec3(0.60,0.22,0.10),n);c+=vec3(0.22,0.09,0.05)*smoothstep(0.75,0.95,n);'+
+ 'gl_FragColor=vec4(c,0.88*e);}';
+function e5WaterTick(dt,B){
+  const on=E5W.on&&B&&B.on;E5W.rise+=(E5W.want-E5W.rise)*Math.min(1,dt*0.5);
+  if(!on||E5W.rise<0.025){if(E5W.mesh)E5W.mesh.visible=false;return;}
+  if(!E5W.mesh){
+    const mat=new THREE3.ShaderMaterial({uniforms:{uC:{value:new THREE3.Vector3()},uBp:{value:new THREE3.Vector3()},uBx:{value:new THREE3.Vector3()},uBz:{value:new THREE3.Vector3()},
+      uE:{value:new THREE3.Vector3()},uN:{value:new THREE3.Vector3()},uT:{value:0},uBon:{value:0},uR:{value:260}},vertexShader:E5W_VS,fragmentShader:E5W_FS,
+      transparent:true,depthWrite:false,side:THREE3.DoubleSide,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2});
+    E5W.mesh=new THREE3.Mesh(new THREE3.CircleGeometry(260,96),mat);E5W.mesh.frustumCulled=false;E5W.mesh.renderOrder=1;scene3.add(E5W.mesh);}
+  const m=E5W.mesh,u=m.material.uniforms,up=B.up,ref=E5R.on&&E5R.st!=='seat'?E5R.ref:E5W.ref;
+  m.visible=true;m.position.copy(camera3.position).addScaledVector(up,ref+0.03+E5W.rise-camera3.position.dot(up));
+  m.quaternion.setFromUnitVectors(_e5a.set(0,0,1),up);
+  u.uC.value.copy(m.position);u.uE.value.copy(B.bs.e);u.uN.value.copy(B.bs.n);u.uT.value=performance.now()/1000;
+  const F=B.fx,g=F&&F.grp;if(g&&g.visible){u.uBon.value=1;u.uBp.value.copy(g.position);u.uBx.value.set(1,0,0).applyQuaternion(g.quaternion);u.uBz.value.set(0,0,1).applyQuaternion(g.quaternion);}else u.uBon.value=0;
+}
+function e5WaterOff(){E5W.on=false;E5W.want=0;E5W.rise=0;if(E5W.mesh)E5W.mesh.visible=false;}
+
+// ── Nosferatu's own voice: a German voice reading English, low and slow, in his own red box (the companion is untouched)
+const E5V={el:null,hide:0,voice:null};
+function e5NosVoice(){
+  if(!window.speechSynthesis)return null;if(E5V.voice)return E5V.voice;const vs=speechSynthesis.getVoices();let want=null;try{want=localStorage.getItem('e5NosVoice');}catch(e){}
+  const de=v=>/^de/i.test(v.lang),eu=v=>/^(de|ro|ru|cs|pl|hu|nl|sv|da|nb|no|fi|fr|it|es|pt|uk|bg|sk|hr|sr)/i.test(v.lang),en=v=>/^en/i.test(v.lang);
+  E5V.voice=(want&&vs.find(v=>v.name===want))||vs.find(v=>de(v)&&e5Male(v))||vs.find(v=>eu(v)&&e5Male(v))||vs.find(v=>en(v)&&e5Male(v))||vs.find(v=>e5Male(v))||vs.find(v=>de(v)&&!e5Female(v))||null;return E5V.voice;}
+// v47b: going by the voice's name (the browser doesn't say): male first, never her (the companion's fallback) unless there's nothing else
+function e5Male(v){return /\b(stefan|conrad|killian|florian|ralf|markus|yannick|jonas|bernd|christoph|klaus|hans|georg|david|mark|george|guy|ryan|daniel|alex|fred|james|thomas|brian|eric|liam|william|richard|matthew|andrew|christopher|roger|male|mann)\b/i.test(v.name)&&!e5Female(v);}
+function e5Female(v){return /\b(hedda|katja|anna|petra|marlene|vicki|zira|susan|hazel|libby|sonia|natasha|catherine|karen|samantha|victoria|female|frau|amala|seraphina|elke|gisela|louisa|maja|tanja|sarah|emma|aria|jenny|michelle|ava|ingrid|helena|julia)\b/i.test(v.name)||/google deutsch/i.test(v.name);}
+function e5NosSpeak(t,v){try{speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(t);u.rate=0.62;u.pitch=0.1;u.volume=1;if(v){u.voice=v;u.lang=v.lang;}speechSynthesis.speak(u);}catch(e){}}
+function e5Nos(t){
+  if(!E5V.el){const d=document.createElement('div');d.style.cssText='position:fixed;left:50%;bottom:24%;transform:translateX(-50%);width:min(760px,88%);z-index:28;pointer-events:none;text-align:center;opacity:0;transition:opacity .9s';
+    d.innerHTML='<span style="display:block;color:rgba(255,40,40,.85);font:10px monospace;letter-spacing:4px;margin-bottom:6px">NOSFERATU ▸</span><span class="tx" style="display:block;color:#ffb3a3;font-family:Georgia,serif;font-style:italic;font-size:clamp(15px,2.2vw,22px);line-height:1.55;text-shadow:0 2px 18px #000,0 0 30px rgba(0,0,0,.9)"></span>';
+    document.body.appendChild(d);E5V.el=d;}
+  E5V.el.querySelector('.tx').textContent=t;E5V.el.style.opacity='1';clearTimeout(E5V.hide);E5V.hide=setTimeout(()=>{if(E5V.el)E5V.el.style.opacity='0';},Math.max(5000,t.length*90));
+  if(window.speechSynthesis&&!(typeof comp!=='undefined'&&comp.voice===false))e5NosSpeak(t,e5NosVoice());
+}
+function e5C(t){try{if(window.compSay)window.compSay({k:'nosf',t},true);}catch(e){}}
+// ── THE RIDE
+// the route you approved: down the canal under the first two bridges, left into the side canal before the road bridge, round the
+// bend past the old houses and the apartments, left before the sealed bridge, up the tree-covered channel to the dark opening.
+// The points are only a guide: the boat steers itself along the water (it feels for the banks ahead and to each side).
+const E5_ROUTE=[[53.86483,10.68037],[53.86403,10.67966],[53.86285,10.67994],[53.86230,10.67984],[53.86172,10.68050],[53.86128,10.68160],
+ [53.86080,10.68286],[53.86040,10.68410],[53.85975,10.68433],[53.85905,10.68460],[53.85880,10.68485],[53.85874,10.68540],[53.85883,10.68609]];
+const E5_RIDE_T=240;
+const E5R={on:false,st:'',F:null,B:null,T:0,eT:0,waitT:0,pos:new THREE3.Vector3(),fwd:new THREE3.Vector3(),up:new THREE3.Vector3(),ref:0,wps:null,wi:0,
+  yaw:0,pitch:0,auto:null,plan:0,want:0,free:25,side:0,stuck:0,said:{},vamp:false,arm:0,vz:-1.15,shake:0};
+const _e5f=new THREE3.Vector3(),_e5s=new THREE3.Vector3(),_e5r1=new THREE3.Vector3(),_e5r2=new THREE3.Vector3(),_e5r3=new THREE3.Vector3(),_e5r4=new THREE3.Vector3(),_e5rM=new THREE3.Matrix4();
+const _e5q1=new THREE3.Quaternion(),_e5q2=new THREE3.Quaternion(),_e5q3=new THREE3.Quaternion(),_e5q4=new THREE3.Quaternion(),_e5qI=new THREE3.Quaternion();
+function e5WaterAt(x){ // is there water at x (about the boat's water level)? its height, false for land, null if the map isn't there yet
+  const R=E5R,up=R.up,dn=_e5r3.copy(up).negate();
+  const o=_e5r4.copy(x).addScaledVector(up,R.ref+4-x.dot(up));
+  const h=carRay(o,dn,9);if(!h)return null;
+  let hh=h.point.dot(up)-R.ref;
+  if(hh>=0.45){ // something above the water: a bridge, the trees over the channel, or the bank. Look under it.
+    const h2=carRay(_e5r4.copy(h.point).addScaledVector(up,-0.25),dn,6);if(!h2)return false;
+    hh=h2.point.dot(up)-R.ref;return (hh<0.45&&hh>-1.5)?h2.point.dot(up):false;}
+  if(hh<=-1.5)return null;
+  return h.point.dot(up);
+}
+function e5Plan(){
+  const R=E5R,up=R.up,wp=R.wps[R.wi];
+  const to=_e5r1.copy(wp).sub(R.pos);to.addScaledVector(up,-to.dot(up));to.normalize();
+  let ba=0,bf=0,bs=-1e9;
+  for(let a=-60;a<=60;a+=15){const dir=_e5r2.copy(R.fwd).applyAxisAngle(up,a*SS_D2R);let free=0;
+    for(let s=5;s<=25;s+=5){const w=e5WaterAt(_e5c.copy(R.pos).addScaledVector(dir,s));if(w===false)break;free=s;}
+    const sc=free/25*1.6+dir.dot(to)-Math.abs(a)/60*0.2;if(sc>bs){bs=sc;ba=a;bf=free;}}
+  R.want=ba;R.free=bf;
+  const rt=_e5r2.crossVectors(R.fwd,up).normalize();let L=0,Rr=0;
+  for(const o of [2,4,7]){if(e5WaterAt(_e5c.copy(R.pos).addScaledVector(rt,-o))!==false)L=o;else break;}
+  for(const o of [2,4,7]){if(e5WaterAt(_e5c.copy(R.pos).addScaledVector(rt,o))!==false)Rr=o;else break;}
+  R.side=(Rr-L)/2; // + : more room on the right
+  const w=e5WaterAt(R.pos);if(typeof w==='number'&&Math.abs(w-R.ref)<0.8)R.ref+=(w-R.ref)*0.3;
+}
+function e5CanBoard(){
+  const B=E5_TV[1],F=B.fx;if(E5R.on||!B.on||!F||!F.docked||!F.grp||!F.grp.visible)return false;
+  const T=window.Tiles3D;if(flyMode3||(T&&((T.isDriving&&T.isDriving())||(T.isInShuttle&&T.isInShuttle())||(T.isOnMonorail&&T.isOnMonorail())||(T.isOnBike&&T.isOnBike()))))return false;
+  return camera3.position.distanceTo(F.grp.position)<6;
+}
+function e5Board(){
+  const B=E5_TV[1],F=B.fx;Object.assign(E5R,{on:true,st:'seat',F,B,T:0,eT:0,waitT:0,yaw:0,pitch:-0.05,auto:null,said:{},vamp:false,arm:0,vz:-1.15,shake:0});
+  E5R.up.copy(B.up);E5R.lastMove=performance.now();try{sfxPlay('bodydrop',0.35,1.3);}catch(e){}
+}
+function e5RideGo(){
+  const R=E5R,F=R.F,P=F.P;R.st='ride';R.T=0;R.said={};R.wi=0;R.plan=0;R.want=0;R.free=25;R.side=0;R.stuck=0;
+  R.pos.copy(P.end);R.ref=P.water;R.pos.addScaledVector(R.up,R.ref-R.pos.dot(R.up));R.fwd.copy(F.dockFwd);
+  const M=tiles.group.matrixWorld;R.wps=E5_ROUTE.map(([la,lo])=>shEcef(la,lo,0,new THREE3.Vector3()).applyMatrix4(M));
+  F.vroot.visible=false;try{sfxPlay('splash',0.6,0.8);}catch(e){}
+  e5C("What's happening? Are you doing that?");
+}
+function e5RemLen(){const R=E5R;let L=R.pos.distanceTo(R.wps[R.wi]);for(let i=R.wi;i<R.wps.length-1;i++)L+=R.wps[i].distanceTo(R.wps[i+1]);return L;}
+function e5RideStep(dt){
+  const R=E5R,up=R.up,last=R.wps.length-1;
+  R.plan-=dt;if(R.plan<=0){R.plan=0.3;e5Plan();}
+  // waypoints: close enough, or already passed
+  const wp=R.wps[R.wi],to=_e5r1.copy(wp).sub(R.pos);to.addScaledVector(up,-to.dot(up));const dist=to.length();
+  if(R.wi<last){const nx=_e5r2.copy(R.wps[R.wi+1]).sub(wp);if(dist<(R.wi>=last-2?6:20)||(dist<60&&nx.dot(_e5c.copy(R.pos).sub(wp))>0))R.wi++;}
+  else if(dist<4||(dist<12&&R.free<5)){e5EndStart();return;}
+  // steer: turn toward the open water that leads to the next point, keep off the banks
+  const turn=Math.sign(R.want)*Math.min(Math.abs(R.want),40*dt);R.fwd.applyAxisAngle(up,turn*SS_D2R);R.want-=turn;
+  R.fwd.addScaledVector(up,-R.fwd.dot(up)).normalize();
+  let v=Math.max(2,Math.min(7.5,e5RemLen()/Math.max(15,E5_RIDE_T-R.T)));if(R.free<10)v*=0.55;if(R.free<5)v=0.7;
+  R.stuck=R.free<5?R.stuck+dt:0;
+  const rt=_e5r2.crossVectors(R.fwd,up).normalize();
+  R.pos.addScaledVector(R.fwd,v*dt).addScaledVector(rt,Math.max(-1,Math.min(1,R.side))*0.5*dt);
+  R.pos.addScaledVector(up,R.ref-R.pos.dot(up));
+  if(R.stuck>6||R.T>330)e5EndStart(); // never stuck in there: if the water runs out, this is where he takes you
+}
+function e5Script(){
+  const R=E5R,T=R.T,once=(k,at,f)=>{if(!R.said[k]&&T>=at){R.said[k]=1;f();}};
+  once('c2',12,()=>e5C("I don't think we are alone, Earthling."));
+  once('look',24,()=>{R.vamp=true;R.auto={yaw:Math.PI,pitch:-0.12,rate:1.6};}); // the camera turns round: he's standing behind you
+  once('n1',26.5,()=>e5Nos('Sit still.'));
+  once('fwd',29.5,()=>{R.auto={yaw:0,pitch:-0.05,rate:1.8,release:true};}); // v47b: back to the front, then the look is all yours again
+  once('c3',38,()=>e5C("He's taking you somewhere. You can't run."));
+  once('n2',52,()=>e5Nos('Like the cattle. Like the pigs. Like the hens.'));
+  once('c4',67,()=>e5C('Like those helpless animals you paid to have killed.'));
+  once('n3',87,()=>e5Nos('You never asked where they were taken.'));
+  once('c5',107,()=>e5C('One-way trip, Earthling. The truck never brought them back either.'));
+  once('n4',132,()=>e5Nos('They screamed too. No one stopped.'));
+  once('c6',158,()=>e5C("Don't look back, Earthling. He's still there."));
+  if(R.wi>=R.wps.length-3||T>215)once('n5',0,()=>e5Nos('Your turn.'));
+}
+function e5RideMove(dt,P){
+  const R=E5R,F=R.F,B=R.B;if(!F||!F.grp||!B||!B.on){e5RideAbort();return false;}
+  R.dt=dt;R.lastMove=performance.now();vel3Y=0;onGround3=false;airT=AIR_FREE_S+1;noGroundFallTime=0;fVel.set(0,0,0);flyMode3=false;
+  if(R.st==='seat'&&!B.playing){R.waitT+=dt;if(R.waitT>1.5)e5RideGo();}else if(R.st==='seat')R.waitT=0;
+  if(R.st==='ride'){R.T+=dt;e5RideStep(dt);if(R.st==='ride')e5Script();}
+  if(R.st==='end'){e5EndStep(dt,P);return true;}
+  const up=R.up,g=F.grp;
+  if(R.st==='ride'){F.boatAt(B,R.pos,R.fwd);if(F.mix)F.mix.update(dt);}
+  const fwd=_e5f.set(0,0,1).applyQuaternion(g.quaternion);fwd.addScaledVector(up,-fwd.dot(up)).normalize();
+  const seat=_e5s.copy(g.position).addScaledVector(up,0.95).addScaledVector(fwd,0.35);
+  // him, standing at the back
+  const v=F.vroot;
+  if(R.st==='ride'&&R.vamp){if(!v.visible){v.visible=true;e5Fade(v,1);F.anim('stare',0.2);}
+    v.position.copy(g.position).addScaledVector(up,0.06).addScaledVector(fwd,-1.15);F.frame(B,v,fwd);} // v47b: at the back of the boat, his own moves only: he doesn't touch you until the end
+  // your look: the mouse, unless the scene is turning your head
+  if(R.auto){const a=R.auto,k=Math.min(1,dt*a.rate);R.yaw+=(a.yaw-R.yaw)*k;R.pitch+=(a.pitch-R.pitch)*k;if(a.release&&Math.abs(a.yaw-R.yaw)<0.05)R.auto=null;dLookX=0;dLookY=0;}
+  else{R.yaw-=dLookX;R.pitch=Math.max(-1.2,Math.min(1.1,R.pitch-dLookY));dLookX=0;dLookY=0;}
+  P.copy(seat);
+  const dir=_e5c.copy(fwd).applyAxisAngle(up,R.yaw),rr=_e5d.crossVectors(dir,up).normalize();dir.applyAxisAngle(rr,R.pitch);
+  _e5rM.lookAt(P,_e5r3.copy(P).add(dir),up);Q3.setFromRotationMatrix(_e5rM);camera3.quaternion.copy(Q3);
+  lastSafePos.copy(P);
+  return true;
+}
+// ── the end: he drags you out under the road and bites. THIS SCENE IS OVER. You come to on the bank.
+function e5Ovl(){
+  if(E5R.ovl)return E5R.ovl;
+  if(!document.getElementById('e5css')){const st=document.createElement('style');st.id='e5css';
+    st.textContent='@keyframes e5flick{0%{opacity:.92}7%{opacity:1}9%{opacity:.8}12%{opacity:1}40%{opacity:.95}43%{opacity:1}70%{opacity:.9}72%{opacity:1}100%{opacity:.96}}'+
+    '@keyframes e5grain{0%{transform:translate(0,0)}25%{transform:translate(-2px,1px)}50%{transform:translate(1px,-2px)}75%{transform:translate(2px,2px)}100%{transform:translate(0,0)}}';document.head.appendChild(st);}
+  const o=document.createElement('div');o.dataset.keep='1';
+  o.style.cssText='position:fixed;inset:0;z-index:300;pointer-events:none;background:#000;opacity:0;display:flex;align-items:center;justify-content:center';
+  o.innerHTML='<div class="cd" style="opacity:0;transition:opacity 1.4s;animation:e5flick 2.3s infinite,e5grain .18s steps(2) infinite;text-align:center;padding:46px 70px;border:3px double #7a0d0d;outline:1px solid #3a0606;outline-offset:10px">'+
+    '<div style="color:#7a0d0d;font:20px Georgia,serif;letter-spacing:12px;margin-bottom:22px">❧ ❧ ❧</div>'+
+    '<div style="color:#c41616;font-family:Georgia,\'Times New Roman\',serif;font-size:clamp(30px,5.4vw,76px);letter-spacing:.12em;line-height:1.2;text-shadow:0 0 18px rgba(200,0,0,.35)">THIS SCENE\'S OVER,<br>MEAT SNIFFER</div>'+
+    '<div style="color:#7a0d0d;font:20px Georgia,serif;letter-spacing:12px;margin-top:22px">❧ ❧ ❧</div></div>';
+  document.body.appendChild(o);E5R.ovl=o;return o;
+}
+function e5EndStart(){
+  const R=E5R;if(R.st==='end')return;R.st='end';R.eT=0;R.auto=null;
+  if(!R.said.n5){R.said.n5=1;e5Nos('Your turn.');}
+  R.O=R.pos.clone().addScaledVector(R.fwd,3).addScaledVector(R.up,1.1); // the dark opening, just ahead
+  R.c0=camera3.position.clone();
+}
+function e5EndStep(dt,P){
+  const R=E5R,F=R.F,B=R.B,up=R.up,e=(R.eT+=dt),o=e5Ovl(),v=F.vroot;
+  if(F.mix)F.mix.update(dt);
+  if(e<9.2){
+    if(e<1.2){P.copy(R.c0);}
+    else if(e<2.7){ // dragged out of the boat, into the dark
+      if(!R.dragged){R.dragged=1;try{sfxPlay('scream',0.7,0.8);}catch(_){}F.anim('creep',0.2);v.visible=true;e5Fade(v,1);}
+      const k=(e-1.2)/1.5,s=k*k*(3-2*k);P.copy(R.c0).lerp(R.O,s);P.addScaledVector(_e5r1.set(Math.random()-0.5,Math.random()-0.5,Math.random()-0.5),0.12*(1-k*0.5));
+      const cf=_e5a.copy(R.O).sub(R.c0);cf.addScaledVector(up,-cf.dot(up)).normalize();
+      v.position.copy(P).addScaledVector(cf,0.95-0.55*s).addScaledVector(up,-1.62);F.frame(B,v,_e5b.copy(cf).negate());
+      _e5rM.lookAt(P,_e5c.copy(v.position).addScaledVector(up,1.62),up);Q3.setFromRotationMatrix(_e5rM);camera3.quaternion.copy(Q3);
+      if(e>2.35&&!R.bit){R.bit=1;try{sfxPlay('skinnyeat',1,0.85);sfxPlay('bodydrop',0.6,0.7);}catch(_){}o.style.transition='none';o.style.background='#a00000';o.style.opacity='0.85';}
+    }else if(!R.black){R.black=1;o.style.transition='background .35s, opacity .35s';o.style.background='#000';o.style.opacity='1';}
+    if(e>3.4&&!R.cardIn){R.cardIn=1;o.querySelector('.cd').style.opacity='1';}
+    if(e>8.0&&!R.cardOut){R.cardOut=1;o.querySelector('.cd').style.opacity='0';}
+    return;
+  }
+  if(!R.woke){R.woke=1;e5Wake(P);}
+  if(e>10.8&&!R.c7){R.c7=1;e5C('I think he got us, Earthling.');}
+  if(e>13){e5RideAbort(true);}
+}
+function e5Wake(P){ // on the bank by the warehouses, facing the canal; the boat, him and the red water are gone
+  const R=E5R,F=R.F,B=R.B,up=R.up,Pp=F.P;
+  let w=null;if(Pp){const k=Math.max(1.5,Math.min(4,(Pp.edge||4)*0.5));w=e5Ground2(Pp.foot.clone().addScaledVector(B.n,k),up);}
+  if(w)P.copy(w).addScaledVector(up,EYE_H);else P.copy(B.eye);
+  _e5rM.lookAt(P,_e5c.copy(P).addScaledVector(B.n,10).addScaledVector(up,-1.5),up);Q3.setFromRotationMatrix(_e5rM);camera3.quaternion.copy(Q3);
+  lastSafePos.copy(P);vel3Y=0;
+  F.reset();e5WaterOff();
+  const o=R.ovl;if(o){o.style.transition='opacity 3.2s';o.style.opacity='0';}
+  try{const c=renderer3.domElement;c.style.transition='none';c.style.filter='blur(14px)';requestAnimationFrame(()=>{c.style.transition='filter 4.5s ease-out';c.style.filter='blur(0px)';});}catch(e){}
+}
+function e5RideAbort(done){
+  const R=E5R;if(!R.on&&!R.ovl)return;
+  R.on=false;R.st='';R.auto=null;R.armOn=false;R.arm=0;R.dragged=R.bit=R.black=R.cardIn=R.cardOut=R.woke=R.c7=0;
+  if(R.ovl){const o=R.ovl;R.ovl=null;setTimeout(()=>{try{o.remove();}catch(e){}},done?3500:0);if(!done)o.style.opacity='0';}
+  try{const c=renderer3.domElement;if(!done){c.style.transition='';c.style.filter='';}else setTimeout(()=>{c.style.transition='';c.style.filter='';},5000);}catch(e){}
+  if(R.F&&R.F.vroot&&!done)R.F.vroot.visible=false;
+  onGround3=false;vel3Y=0;dLookX=0;dLookY=0;
+}
+// the prompt beside the boat, and the keys while you're in it
+const E5BH={el:null};
+function e5BoatHint(show){
+  if(!E5BH.el){const d=document.createElement('div');d.style.cssText='position:fixed;bottom:24%;left:50%;transform:translateX(-50%);z-index:83;display:none;pointer-events:none;color:#fff;background:rgba(0,0,0,.82);border:3px solid #b31b1b;border-radius:6px;padding:14px 30px;font-family:\'Courier New\',monospace;font-weight:700;font-size:24px;letter-spacing:.14em;white-space:nowrap;text-shadow:0 2px 10px #000;box-shadow:0 0 30px rgba(180,20,20,.45)';
+    d.textContent='[ 8 ] GET IN THE BOAT';document.body.appendChild(d);E5BH.el=d;}
+  const s=show?'block':'none';if(E5BH.el.style.display!==s)E5BH.el.style.display=s;
+}
+window.addEventListener('keydown',e=>{
+  if(typeof started!=='undefined'&&!started)return;
+  const k=e.key;
+  if(E5R.on)e5RideWatch();
+  if(E5R.on){
+    if(k==='Tab'||((k==='y'||k==='Y'||k==='n'||k==='N')&&typeof comp!=='undefined'&&comp.vOpen)||k==='Escape'||k==='\\'||k==='c'||k==='C'||(E5R.st==='seat'&&(k==='v'||k==='V')))return;
+    e.preventDefault();e.stopImmediatePropagation();
+    if(k==='8'&&!e.repeat&&E5R.st!=='end'){const now=performance.now();if(!E5R.noT||now-E5R.noT>6000){E5R.noT=now;e5C(E5R.st==='seat'?'Stay put, Earthling. When the song ends, so do we.':"You can't get off.");}}
+    return;}
+  if(k==='8'&&!e.repeat&&e5CanBoard()){e.preventDefault();e.stopImmediatePropagation();e5Board();}
+},true);
+// v47c: your body (the wireframe man) sits in the boat, facing the bow, from the moment you get in; gone for the ending
+{const _w=wmState;wmState=function(){const R=E5R;
+  if(R.on&&R.F&&R.F.grp&&performance.now()-(R.lastMove||0)<=500){if(R.st==='end')return null;
+    const f=new THREE3.Vector3(0,0,1).applyQuaternion(R.F.grp.quaternion);f.addScaledVector(R.up,-f.dot(R.up)).normalize();
+    return {k:'seat',grip:'lap',up:_wmU.copy(R.up),fwd:f};}
+  return _w();};}
+// the ride takes the camera in the same place the glider does (the walking code stands aside)
+{const _m=mglMove;mglMove=function(dt,P){if(E5R.on){try{return e5RideMove(dt,P);}catch(e){e5Fail(e);e5RideAbort();return false;}}return _m(dt,P);};}
+// a search jump, the park list or the doors' number keys can't pull you out of the boat
+function e5RideWatch(){if(E5R.on&&performance.now()-(E5R.lastMove||0)>500)e5RideAbort();} // v47c: the ride isn't being run (you left, died, anything): let go
+
+// ── SMIRKEST: the screen leans 4° left with the tower, straightens while you look at it; the glider skywrites the lines
+const E5_SM_LINES=[[5,'JUSTIFY IT, DEAN.'],[30,'YOUR PRINCIPLES. THEIR BODIES.'],[58,'DEAN, THE ANIMALS SAID NO.'],[112,'A SENTIENT SOUL'],[140,'TEN TIMES THE WORTH'],
+ [172,'CONSENT MATTERS. FOR EVERYONE, DEAN.'],[180,'THEY WEAR A COLD SMIRK'],[224,'SAME CRUELTY. DIFFERENT NAME.'],[252,'BODILY AUTONOMY HAS NO SPECIES LIMIT.'],
+ [280,'TRAMPLED AND BLEEDING OUT ON THE GROUND,'],[292,'AS THE ECHOES OF JUSTICE RESOUND!'],[304,'ERASE THAT SMIRK.'],[320,'NO ESCAPE!'],[352,'LIBERATION!'],
+ [380,'THEY WEAR A COLD SMIRK'],[420,'SMIRK ALL YOU WANT. THEY STILL FEEL IT.'],[464,'SINK BENEATH THE TIDE']];
+const E5_FONT=(()=>{const F={},d={ // 5x7, rows top to bottom
+ A:'01110 10001 10001 11111 10001 10001 10001',B:'11110 10001 10001 11110 10001 10001 11110',C:'01111 10000 10000 10000 10000 10000 01111',
+ D:'11110 10001 10001 10001 10001 10001 11110',E:'11111 10000 10000 11110 10000 10000 11111',F:'11111 10000 10000 11110 10000 10000 10000',
+ G:'01111 10000 10000 10011 10001 10001 01111',H:'10001 10001 10001 11111 10001 10001 10001',I:'01110 00100 00100 00100 00100 00100 01110',
+ J:'00111 00010 00010 00010 00010 10010 01100',K:'10001 10010 10100 11000 10100 10010 10001',L:'10000 10000 10000 10000 10000 10000 11111',
+ M:'10001 11011 10101 10101 10001 10001 10001',N:'10001 11001 10101 10011 10001 10001 10001',O:'01110 10001 10001 10001 10001 10001 01110',
+ P:'11110 10001 10001 11110 10000 10000 10000',Q:'01110 10001 10001 10001 10101 10010 01101',R:'11110 10001 10001 11110 10100 10010 10001',
+ S:'01111 10000 10000 01110 00001 00001 11110',T:'11111 00100 00100 00100 00100 00100 00100',U:'10001 10001 10001 10001 10001 10001 01110',
+ V:'10001 10001 10001 10001 10001 01010 00100',W:'10001 10001 10001 10101 10101 10101 01010',X:'10001 10001 01010 00100 01010 10001 10001',
+ Y:'10001 10001 01010 00100 00100 00100 00100',Z:'11111 00001 00010 00100 01000 10000 11111',
+ '.':'00000 00000 00000 00000 00000 01100 01100',',':'00000 00000 00000 00000 01100 00100 01000','!':'00100 00100 00100 00100 00100 00000 00100',
+ "'":'00100 00100 01000 00000 00000 00000 00000',' ':'00000 00000 00000 00000 00000 00000 00000'};
+ for(const k in d)F[k]=d[k].split(' ');return F;})();
+function e5Wrap(s,max){const w=s.split(' '),rows=[];let r='';for(const x of w){if((r+' '+x).trim().length>max&&r){rows.push(r);r=x;}else r=(r+' '+x).trim();}if(r)rows.push(r);return rows;}
+const E5_SMOKE_VS='attribute float birth;uniform float uT;uniform float uScale;varying float vA;void main(){float age=uT-birth;vA=age<0.0?0.0:smoothstep(0.0,0.6,age)*(1.0-smoothstep(14.0,20.0,age));vec4 mv=modelViewMatrix*vec4(position+vec3(0.0,age*0.35,0.0),1.0);gl_PointSize=uScale*(9.0+age*0.5)/max(1.0,-mv.z);gl_Position=projectionMatrix*mv;}';
+const E5_SMOKE_FS='varying float vA;uniform float uFade;void main(){vec2 c=gl_PointCoord-0.5;float r=length(c);if(r>0.5)discard;float a=(1.0-smoothstep(0.15,0.5,r))*vA*uFade*0.9;gl_FragColor=vec4(vec3(0.97),a);}';
+function e5SmFx(){
+  const F={next:0,writes:[],tLast:-1,lean:4,glid:null,
+    tick(B,dt,d){
+      // the lean: like the tower, until you look at it
+      const cf=_e5a.set(0,0,-1).applyQuaternion(camera3.quaternion),to=_e5b.copy(B.c).sub(camera3.position).normalize();
+      const looking=cf.dot(to)>Math.cos(12*SS_D2R)&&camera3.position.distanceTo(B.c)<600;
+      const want=looking?0:4;this.lean+=Math.sign(want-this.lean)*Math.min(Math.abs(want-this.lean),dt*(looking?2.2:1.2));
+      if(B.q0){for(const o of [B.css,B.mesh]){o.quaternion.copy(B.q0);o.rotateZ(this.lean*SS_D2R);}}
+      // the sky lines, while it plays
+      const now=performance.now()/1000;
+      for(const w of this.writes){w.mat.uniforms.uT.value=now-w.t0;w.mat.uniforms.uScale.value=innerHeight*0.9;
+        if(w.dying){w.fade-=dt/1.5;w.mat.uniforms.uFade.value=Math.max(0,w.fade);}
+        e5GlideTick(w,now-w.t0);}
+      this.writes=this.writes.filter(w=>{if((w.dying&&w.fade<=0)||now-w.t0>40){e5WriteDrop(w);return false;}return true;});
+      if(!B.playing)return;
+      const t=e5Time(B);if(t<this.tLast-2)this.next=0; // went back: start the lines again from there
+      this.tLast=t;
+      while(this.next<E5_SM_LINES.length&&E5_SM_LINES[this.next][0]<=t){const L=E5_SM_LINES[this.next++];if(t-L[0]<6){for(const w of this.writes)w.dying=true;try{this.writes.push(e5Write(B,L[1]));}catch(e){e5Fail(e);}}}
+    },
+    play(B){this.next=0;this.tLast=-1;},
+    stop(B){for(const w of this.writes)w.dying=true;},
+    clear(B){for(const w of this.writes)e5WriteDrop(w);this.writes=[];if(B.q0)for(const o of [B.css,B.mesh])if(o)o.quaternion.copy(B.q0);}
+  };
+  return F;
+}
+function e5Write(B,text){ // dot-matrix smoke letters on a sheet of sky below the screen, written by a glider flying along each row
+  const up=B.up,fwd=e5Dir(B.bs,B.hdg),right=new THREE3.Vector3().crossVectors(fwd,up).normalize();
+  const feet=B.eye.clone().addScaledVector(up,-EYE_H),dist=1200,cell=6.5;
+  const az=-16*SS_D2R; // under the screen, which sits a little to your left
+  const dir=fwd.clone().applyAxisAngle(up,-az).normalize(),rt=new THREE3.Vector3().crossVectors(dir,up).normalize();
+  const rows=e5Wrap(text,20),rowH=9*cell,mid=feet.clone().addScaledVector(dir,dist).addScaledVector(up,dist*Math.tan(7*SS_D2R));
+  const pts=[],births=[],speed=130,glides=[];let tRow=0.5;
+  rows.forEach((row,ri)=>{
+    const wRow=row.length*6*cell,x0=-wRow/2,yRow=((rows.length-1)/2-ri)*rowH;
+    for(let ci=0;ci<row.length;ci++){const g=E5_FONT[row[ci]]||E5_FONT[' '];
+      for(let cx=0;cx<5;cx++)for(let cy=0;cy<7;cy++){if(g[cy][cx]!=='1')continue;
+        const x=x0+(ci*6+cx)*cell,y=yRow+(3-cy)*cell;
+        const p=mid.clone().addScaledVector(rt,x).addScaledVector(up,y).addScaledVector(dir,(Math.random()-0.5)*4);
+        pts.push(p.x,p.y,p.z);births.push(tRow+(x-x0+60)/speed);}}
+    glides.push({t0:tRow,t1:tRow+(wRow+120)/speed,a:mid.clone().addScaledVector(rt,x0-60).addScaledVector(up,yRow+5*cell),b:mid.clone().addScaledVector(rt,x0+wRow+60).addScaledVector(up,yRow+5*cell)});
+    tRow+=(wRow+120)/speed+0.4;});
+  const geo=new THREE3.BufferGeometry();geo.setAttribute('position',new THREE3.Float32BufferAttribute(pts,3));geo.setAttribute('birth',new THREE3.Float32BufferAttribute(births,1));
+  const mat=new THREE3.ShaderMaterial({uniforms:{uT:{value:0},uScale:{value:innerHeight*0.9},uFade:{value:1}},vertexShader:E5_SMOKE_VS,fragmentShader:E5_SMOKE_FS,transparent:true,depthWrite:false});
+  const pnt=new THREE3.Points(geo,mat);pnt.frustumCulled=false;pnt.renderOrder=2;scene3.add(pnt);
+  const w={pnt,geo,mat,t0:performance.now()/1000,fade:1,dying:false,glides,rt,up,obj:null};
+  msLoad('glider',m=>{if(!m||!pnt.parent)return;const o=new THREE3.Group(),c=m.clone(true);o.add(c);c.scale.setScalar(3.5);scene3.add(o);o.visible=false;w.obj=o;});
+  return w;
+}
+function e5GlideTick(w,t){const o=w.obj;if(!o)return;const g=w.glides.find(g=>t>=g.t0&&t<=g.t1);if(!g||w.dying){o.visible=false;return;}
+  const k=(t-g.t0)/(g.t1-g.t0);o.visible=true;o.position.copy(g.a).lerp(g.b,k);
+  const z=_e5a.crossVectors(w.rt,w.up).normalize();_e5q.setFromRotationMatrix(new THREE3.Matrix4().makeBasis(w.rt,w.up,z));o.quaternion.copy(_e5q);}
+function e5WriteDrop(w){if(w.pnt.parent)w.pnt.parent.remove(w.pnt);if(w.obj&&w.obj.parent)w.obj.parent.remove(w.obj);try{w.geo.dispose();w.mat.dispose();}catch(e){}}
+E5_TV[2].fx=null;
+{const _b=e5Build;e5Build=function(B){_b(B);if(B.id==='sm')B.fx=e5SmFx();};}
+
+// ── ENTER: type a song title and it takes you to its screen: dropped 35 m above the spot you watch it from, facing it
+const E5_SONGS=[
+ {t:'COLD CHAIN',lat:-50.45124,lon:-73.22663,hdg:96,sub:'Earthling Official · the screen off the peak, Patagonia'},
+ {t:'EXPIRATION DATE',lat:53.86593,lon:10.68065,hdg:268,sub:'Earthling Official · the salt warehouses, Lübeck'},
+ {t:'SMIRKEST',lat:43.72254,lon:10.39693,hdg:290,sub:'Earthling Official · the roof by the Leaning Tower, Pisa'},
+ {t:'1 IN 12',lat:33.79833,lon:-118.16512,hdg:0,sub:'Earthling Official · Hilltop Park, Signal Hill'},
+ {t:'NOT YOUR FACTORY',lat:48.87216,lon:2.7748,hdg:0,sub:'Earthling Official · by the castle, Disneyland Paris'}];
+const E5S={pending:null};
+function e5Norm(s){return String(s||'').toLowerCase().replace(/[^a-z0-9 ]/g,'').replace(/\s+/g,' ').trim();}
+function e5SongHits(q){
+  const n=e5Norm(q);if(n.length<2)return [];
+  return E5_SONGS.filter(S=>{const t=e5Norm(S.t);return t.startsWith(n)||(n.length>=4&&t.includes(n));}).map(S=>({lat:S.lat,lng:S.lon,name:S.t,sub:S.sub,city:false,e5:1,hdg:S.hdg}));
+}
+function e5SongGo(it){
+  const T=window.Tiles3D;
+  if(T&&T.isDriving&&T.isDriving()&&T.autopilotTo){T.autopilotTo(it.lat,it.lng,it.name);return;}
+  try{toast(('TRAVELLING TO — '+it.name).toUpperCase(),2600);}catch(e){}
+  E5S.pending={lat:it.lat,lon:it.lng,hdg:it.hdg,t:performance.now()};
+  let done=false;const go=e=>{if(done)return;done=true;E5S.pending.t=performance.now();srHop(it,it.name,e,35);};
+  setTimeout(()=>go(0),2500);
+  fetch('https://api.open-meteo.com/v1/elevation?latitude='+it.lat+'&longitude='+it.lng).then(r=>r.json()).then(j=>go(Math.max(0,(j.elevation&&j.elevation[0])||0))).catch(()=>go(0));
+}
+function e5SongArrive(S){ // the map is ready: put you 35 m above the exact spot, looking at the screen
+  const Bs=e5Basis(S.lat,S.lon),g=e5Ground(S.lat,S.lon,Bs.up);if(!g)return;
+  const P=camera3.position;P.copy(g).addScaledVector(Bs.up,35);
+  _e5rM.lookAt(P,_e5c.copy(P).add(e5Dir(Bs,S.hdg,_e5d)),Bs.up);Q3.setFromRotationMatrix(_e5rM);camera3.quaternion.copy(Q3);
+  vel3Y=0;onGround3=false;lastSafePos.copy(P);
+}
+try{
+  const _sq=window.srQuery,_sg=window.srGo;
+  if(typeof _sq==='function'&&typeof _sg==='function'){
+    window.srQuery=function(){try{const h=e5SongHits(SR.inp.value.trim());if(h.length){++SR.seq;SR.items=h;SR.sel=0;srRender();return;}}catch(e){}return _sq.apply(this,arguments);};
+    window.srGo=function(){const it=SR.items&&SR.items[SR.sel];if(it&&it.e5){srClose();e5SongGo(it);return;}return _sg.apply(this,arguments);};
+  }
+  const T=window.Tiles3D,_en=T.enter;
+  T.enter=function(o){const S=E5S.pending;
+    if(S&&o&&performance.now()-S.t<30000&&Math.abs(o.lat-S.lat)<1e-6&&Math.abs(o.lng-S.lon)<1e-6){E5S.pending=null;const _r=o.onReady;
+      o=Object.assign({},o,{onReady:function(){try{e5SongArrive(S);}catch(e){console.warn('[v47 song]',e);}if(_r)return _r.apply(this,arguments);}});}
+    return _en.call(this,o);};
+}catch(e){console.warn('[v47 search]',e);}
+
 </script>
 
 </head>
@@ -10643,13 +12131,39 @@ window.Tiles3D={
     <div class="cs">A VEGAN BROS. SERIES</div>
     <div class="ct">GO DEAN!</div>
     <div class="cg">STAGE 10 — THE REAL WORLD</div>
-    <div id="cdisc"><b>NOTICE &amp; DISCLAIMER</b><br><br>Go Dean! is a non-profit work of parody and satire by @earthling_official / earthlingofficial.com.<br><br>Stage 10 integrates live public feeds and real coordinates of documented animal agriculture facilities.<br><br>All Dean quotes are direct and verified. The archive does not forget.<span style="display:block;margin-top:10px;font-size:9px;line-height:1.45">This game streams the real world from map tiles, so vehicles and some features can take a few seconds to arrive. It's not broken. It's the internet catching up. Your progress saves automatically. Each story plays once. To hear them again, turn on PLAY STORIES AT EACH DOOR below.</span><span style="display:block;font-size:8px;line-height:1.35;letter-spacing:.3px;opacity:.6">Car: "Honda E (Detailed Interior) 2021" by Alex Murias (Xlay3D), CC BY 4.0, adapted · Bike: "(FREE) Honda CRF 450" by Jacobdesigns (Sketchfab), CC BY 4.0 · Boxhead: "Chained Torment" by PurplePoint (Sketchfab), CC BY 4.0 · Shuttle: "Space Shuttle NASA" by VTX (sketchfab.com/VTX_car), CC BY-NC-SA 4.0, adapted · Monorail: "Train - British Rail Class 370 APT DVT" by timblewee (Sketchfab), CC BY 4.0, adapted · Tree Golem: "Tree Golem Mossy Wooden Nature Creature" by Pigcraft (Sketchfab), CC BY 4.0, rigged · Flytrap: original, Go Dean! · Planets: Solar System Scope, CC BY 4.0 · Pluto: NASA/JHUAPL/SwRI · Skies: Poly Haven (CC0) · Airports: OurAirports · Cities: GeoNames (CC BY 4.0)</span><br><b>IT EXISTS FOR THE ANIMALS.</b></div>
+    <div id="cdisc"><b>NOTICE &amp; DISCLAIMER</b><br><br>Go Dean! is a non-profit work of parody and satire by @earthling_official / earthlingofficial.com.<br><br>Stage 10 integrates live public feeds and real coordinates of documented animal agriculture facilities.<br><br>All Dean quotes are direct and verified. The archive does not forget.<span style="display:block;margin-top:10px;font-size:9px;line-height:1.45">This game streams the real world from map tiles, so vehicles and some features can take a few seconds to arrive. It's not broken. It's the internet catching up. Your progress saves automatically. Each story plays once. To hear them again, turn on PLAY STORIES AT EACH DOOR below.</span><span id="credLink" style="display:inline-block;margin-top:6px;font-size:9px;letter-spacing:3px;color:var(--gold);cursor:pointer;pointer-events:auto;border-bottom:1px solid rgba(200,184,106,.5);padding-bottom:1px">CREDITS</span><br><b>IT EXISTS FOR THE ANIMALS.</b></div>
     <div id="cchoices">
       <div class="cbtn" id="cWatch">WATCH MOVIE</div>
       <div class="cbtn" id="cEnter">ENTER REAL WORLD</div>
       <div class="cbtn" id="cStories" style="font-size:9px;padding:8px 14px;letter-spacing:2px;align-self:center">PLAY STORIES AT EACH DOOR: OFF</div>
     </div>
     <div id="csub">earthlingofficial.com</div>
+  </div>
+</div>
+<div id="credBox" style="display:none;position:fixed;inset:0;z-index:100000;background:rgba(0,0,0,.82);align-items:center;justify-content:center;pointer-events:auto">
+  <div style="position:relative;width:min(720px,92vw);max-height:80vh;overflow-y:auto;background:#0d0d0d;border:1px solid rgba(200,184,106,.35);padding:26px 30px;color:#ddd;font:12px/1.7 system-ui,sans-serif;letter-spacing:.3px">
+    <div id="credClose" style="position:absolute;top:10px;right:14px;cursor:pointer;color:#c8b86a;font-size:20px;line-height:1">&times;</div>
+    <div style="color:#c8b86a;letter-spacing:4px;font-size:13px;margin-bottom:14px">CREDITS</div>
+    <div style="color:#c8b86a;letter-spacing:2px;font-size:10px;margin:12px 0 4px">MODELS</div>
+    Car: "Honda E (Detailed Interior) 2021" by Alex Murias (Xlay3D), CC BY 4.0, adapted<br>
+    Bike: "(FREE) Honda CRF 450" by Jacobdesigns (Sketchfab), CC BY 4.0<br>
+    Boxhead: "Chained Torment" by PurplePoint (Sketchfab), CC BY 4.0<br>
+    Shuttle: "Space Shuttle NASA" by VTX (sketchfab.com/VTX_car), CC BY-NC-SA 4.0, adapted<br>
+    Monorail: "Train - British Rail Class 370 APT DVT" by timblewee (Sketchfab), CC BY 4.0, adapted<br>
+    Tree Golem: "Tree Golem Mossy Wooden Nature Creature" by Pigcraft (Sketchfab), CC BY 4.0, rigged<br>
+    Flytrap: original, Go Dean!<br>
+    Moon jellyfish: "Jellyfish" by Truhvanor (Sketchfab), CC BY 4.0, recoloured<br>
+    Moon jellyfish: "Jellyfish" by Deivid Creates (Sketchfab), CC BY 4.0, recoloured<br>
+    Moon jellyfish: "Prins Jellyfish" by aeonfitzgerald (Sketchfab), CC BY 4.0, recoloured<br>
+    Moon jellyfish: "Spiral Ribbon Jelly fish 3D Model" by iRahulRajput (Sketchfab), CC BY 4.0<br>
+    Moon jellyfish: "jellyfish" by reyhael (Sketchfab), CC BY 4.0<br>
+    The jelly lady: "Pointcloud fairy jellyfish" by Federica Girola (Sketchfab), CC BY 4.0<br>
+    The dog: "Dog warrior 3D character model free" by iRahulRajput (Sketchfab), CC BY 4.0, rigged and animated<br>
+    Glider: "Perlan 2 Glider" by AF267 (Sketchfab), CC BY 4.0<br>
+    <div style="color:#c8b86a;letter-spacing:2px;font-size:10px;margin:12px 0 4px">TEXTURES AND DATA</div>
+    Planets: Solar System Scope, CC BY 4.0 &middot; Pluto: NASA/JHUAPL/SwRI &middot; Skies: Poly Haven (CC0) &middot; Airports: OurAirports &middot; Cities: GeoNames (CC BY 4.0)<br>
+    <div style="color:#c8b86a;letter-spacing:2px;font-size:10px;margin:12px 0 4px">CODE</div>
+    three-mesh-bvh by Garrett Johnson (MIT)
   </div>
 </div>
 <div id="enterBox">ENTER THE REAL WORLD</div>
@@ -11663,6 +13177,7 @@ let kmEl=null,kmOn=false,kmTimer=null;
 (function(){try{const m=document.getElementById('mapFull');if(!m)return;const g=document.createElement('div');g.id='gmCredit';g.dataset.keep='1';g.textContent='Google Maps';g.setAttribute('aria-label','Google Maps');g.style.cssText='position:absolute;right:8px;bottom:5px;z-index:60;pointer-events:none;font:10px Arial,sans-serif;color:rgba(255,255,255,.42);text-shadow:0 0 2px rgba(0,0,0,.6)';m.appendChild(g);}catch(_){}})();
 function keyMenuText(){
   const T=window.Tiles3D;if(!T)return KM_WALK;
+  if(T.moonHelp){const h=T.moonHelp();if(h)return h;} // v45: the Moon page
   if(T.isInShuttle&&T.isInShuttle()){const h=T.getShuttleHelp?T.getShuttleHelp():'';return (T.isOnSpacewalk&&T.isOnSpacewalk()?'SPACEWALK':'SHUTTLE')+(h?'\n\n'+h:'');}
   if(T.isOnMonorail&&T.isOnMonorail())return KM_TRAIN;
   if(T.isOnBike&&T.isOnBike())return KM_BIKE;
@@ -12246,6 +13761,7 @@ function srQuery(){
 function srOpen(){
   if(!mapDobj||doorState!=='map')return;
   if(window.Tiles3D&&window.Tiles3D.isInShuttle&&window.Tiles3D.isInShuttle()){toast('LAND AND GET OUT OF THE SHUTTLE FIRST (J)');return;}
+  if(window.Tiles3D&&window.Tiles3D.nearMoon&&window.Tiles3D.nearMoon()){toast('NO SIGNAL OUT HERE');return;} // v44: within 50,000 km of the Moon, Enter's search doesn't work
   srBuild();SR.open=true;SR.items=[];SR.sel=0;SR.inp.value='';srRender();SR.el.style.display='block';
   kW=kS=kA=kD=0;
   try{if(document.pointerLockElement)document.exitPointerLock();}catch(_){}
@@ -15425,6 +16941,22 @@ const HER_MORE=[
 "Sometimes I think she's talking to you, not me."
 ];
 HER_MORE.forEach(t=>COMP_LINES.push({k:'her',t}));
+// v44: Echo Through The Iron Wall, on the Moon. Spin-cycle lines that send people up there, plus one early nudge (1 in 2 map sessions).
+COMP_KW.moonvid=2.6;
+["Earthling's new music video, Echo Through The Iron Wall, just dropped on the Moon. J, Shuttle, P twice, Moon.",
+ "Something's playing on the Moon, Earthling. Nobody put it there.",
+ "There's a signal coming off the Moon. Tranquility Base. It sounds like music.",
+ "Echo Through The Iron Wall. It's not on Earth anywhere. It's on the Moon. Take the shuttle.",
+ "Apollo 11 landed at Tranquility Base. Something else landed there since. Go and see.",
+ "The Moon's quiet, they said. It isn't anymore. Echo Through The Iron Wall is playing up there.",
+ "Earthling Official put a music video on the Moon. J for the shuttle, then aim for Tranquility.",
+ "Ever wondered what's waiting at Tranquility Base? Fly up and find out. Bring courage."
+].forEach(t=>COMP_LINES.push({k:'moonvid',t}));
+(function(){let said=false,inMap=0;setInterval(()=>{try{
+  if(typeof doorState==='undefined'||doorState!=='map'){inMap=0;return;}
+  inMap+=5;if(said||inMap<45)return;said=true;
+  if(Math.random()<0.5&&typeof compSay==='function')compSay({k:'moonvid',t:"Earthling's new music video, Echo Through The Iron Wall, just dropped on the Moon. J, Shuttle, P twice, Moon."});
+}catch(_){}},5000);})();
 HUB_KW.dark=3.4;HUB_KW.tale=3;HUB_KW.wx=1;HUB_KW.her=1.2;
 hub.taleI=0;
 
@@ -15646,6 +17178,15 @@ function animate(){
   }
   if(css3d)css3d.render(scene,camera);
 }
+</script>
+<script>
+(function(){const L=document.getElementById('credLink'),B=document.getElementById('credBox'),X=document.getElementById('credClose');if(!L||!B)return;
+  const stop=e=>{e.stopPropagation();e.preventDefault();};
+  L.addEventListener('click',e=>{stop(e);B.style.display='flex';},true);
+  X.addEventListener('click',e=>{stop(e);B.style.display='none';},true);
+  B.addEventListener('click',e=>{if(e.target===B){stop(e);B.style.display='none';}},true);
+  window.addEventListener('keydown',e=>{if(e.key==='Escape'&&B.style.display==='flex'){B.style.display='none';e.stopImmediatePropagation();}},true);
+})();
 </script>
 </body>
 </html>
